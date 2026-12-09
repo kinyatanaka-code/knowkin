@@ -3,7 +3,14 @@
 // Claude がコードで数えるのと同じ数字を、ここで先に出しておき、Gemini にはドキュメントとして読ませる。
 import { kinbotConfig } from './kinbot-sync.js';
 import { pool } from './db.js';
-import { firstUser } from './auth.js';
+import { companyAccess } from './auth.js';
+
+// 会社のデータを使ってよい人なら、持ち主のアカウント（商談の記録・見た目を取り込んでいる先）を返す。だめなら止める
+async function companyUid(uid) {
+  const a = await companyAccess(uid);
+  if (!kinbotConfig().ready || !a.allowed) throw new Error('連携先（kinbot）が設定されていません');
+  return a.ownerId;
+}
 import { rows, short, stageKind, NOT_DEAL, jst, ymd, monthsBack } from './sheet-export.js';
 
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%（${a}/${b}）` : '-');
@@ -34,8 +41,7 @@ function summaryTable(list) {
 }
 
 export async function buildReport(uid) {
-  const owner = await firstUser();
-  if (!kinbotConfig().ready || !owner || owner.id !== uid) throw new Error('連携先（kinbot）が設定されていません');
+  const dataUid = await companyUid(uid);
   const thisFrom = monthsBack(0), lastFrom = monthsBack(1), to = ymd(jst());
   const lastTo = ymd(new Date(new Date(thisFrom + 'T00:00:00Z').getTime() - 86400000));
   // アポ・架電・稼働は、今月と先月の両方（先月と比べる分析ができるように。2026-11-22 Gemini が「先月の架電が無い」と答えたため）
@@ -125,18 +131,17 @@ const lines = (v) => (Array.isArray(v) ? v.map((x) => `・${typeof x === 'object
 // opts.listOnly：名前と更新の印だけ（Apps Script が、変わったものだけ選ぶため）。opts.ids：その商談だけ本文つきで。
 //   前は60日分の文字起こし全部（数十MB）を一度に返していて、knowkin が応答できなくなっていた（2026-11-22 502）
 export async function buildMeetingDocs(uid, days = 60, q = '', opts = {}) {
-  const owner = await firstUser();
-  if (!kinbotConfig().ready || !owner || owner.id !== uid) throw new Error('連携先（kinbot）が設定されていません');
+  const dataUid = await companyUid(uid);
   const from = ymd(jst(-days));
   let list = await rows('kinbot', 'list_meetings', q ? { from, q } : { from });
   if (opts.ids && opts.ids.length) { const want = new Set(opts.ids); list = list.filter((m) => want.has(m.bot_id)); }
   const ids = list.map((m) => m.bot_id).filter(Boolean);
   if (opts.listOnly) {
-    const len = new Map((await pool.query('SELECT bot_id, length(text) AS n FROM biz_transcripts WHERE user_id = $1 AND bot_id = ANY($2)', [uid, ids]).catch(() => ({ rows: [] }))).rows.map((r) => [r.bot_id, Number(r.n)]));
+    const len = new Map((await pool.query('SELECT bot_id, length(text) AS n FROM biz_transcripts WHERE user_id = $1 AND bot_id = ANY($2)', [dataUid, ids]).catch(() => ({ rows: [] }))).rows.map((r) => [r.bot_id, Number(r.n)]));
     return list.filter((m) => m.bot_id && m.summary).map((m) => ({ id: m.bot_id, title: m.title, date: ymd(new Date(new Date(m.created_at).getTime() + 9 * 3600000)), updated: `${m.updated_at || m.created_at}#${len.get(m.bot_id) || 0}` }));
   }
   // 文字起こし全文（knowkin に取り込み済みのもの）も、別のドキュメント用に付ける（お客様の実際の言葉を Gemini も読めるように）
-  const tr = new Map((await pool.query('SELECT bot_id, text FROM biz_transcripts WHERE user_id = $1 AND bot_id = ANY($2)', [uid, ids]).catch(() => ({ rows: [] }))).rows.map((r) => [r.bot_id, r.text]));
+  const tr = new Map((await pool.query('SELECT bot_id, text FROM biz_transcripts WHERE user_id = $1 AND bot_id = ANY($2)', [dataUid, ids]).catch(() => ({ rows: [] }))).rows.map((r) => [r.bot_id, r.text]));
   return list.filter((m) => m.bot_id && m.summary).map((m) => {
     const s = m.summary || {}, a = m.analysis || {}, b = a.bant || {};
     const date = ymd(new Date(new Date(m.created_at).getTime() + 9 * 3600000));
@@ -167,8 +172,7 @@ const normTitle = (t, names = []) => {
   return x.slice(0, 14);
 };
 export async function buildProposalLibrary(uid) {
-  const owner = await firstUser();
-  if (!kinbotConfig().ready || !owner || owner.id !== uid) throw new Error('連携先（kinbot）が設定されていません');
+  const dataUid = await companyUid(uid);
   let lib = { slides: [], sent: [] };
   const r = await callUpstreamJson('get_proposal_library', { limit: 60 });
   if (r) lib = r;
@@ -195,7 +199,7 @@ export async function buildProposalLibrary(uid) {
     `送った提案資料の3割以上（${minN}件以上）に出てくるページを、資料の中の位置の順に並べたもの。「変えない」＝どの資料でもほぼ同じ中身、「会社ごと」＝資料ごとに中身が変わる。`, '');
   // 見た目（色・見出しの位置・箱など）は、数え終わったページだけ付く（knowkin が1時間に3件ずつ絵にして数える）
   let looks = new Map();
-  try { const dd = await import('./deck-design.js'); const m = await dd.designsFor(uid, base.map((o) => o.at)); looks = new Map([...m].map(([k, v]) => [k, dd.pageLine(v).replace(/^p\d+ /, '')])); } catch { /* 見た目がまだなくても、ベースは出す */ }
+  try { const dd = await import('./deck-design.js'); const m = await dd.designsFor(dataUid, base.map((o) => o.at)); looks = new Map([...m].map(([k, v]) => [k, dd.pageLine(v).replace(/^p\d+ /, '')])); } catch { /* 見た目がまだなくても、ベースは出す */ }
   if (base.length) out.push(table(['順', 'ページ（書き出し）', '使われた資料', '中身', '見られた秒数（合計）', '例', '見た目（例のページ）'],
     base.map((o, i) => [i + 1, o.k, `${o.n}/${sent.length}`, o.texts.size / o.n <= 0.35 ? '変えない' : '会社ごと', o.sec, cut(o.sample, 60), looks.get(o.at) || 'まだ数えていない'])), '');
   // 2. よく読まれるページ（1つの資料あたりの秒数が長い順）
@@ -229,8 +233,7 @@ async function callUpstreamJson(tool, args) {
 //   チーム（この1年に kinbot で商談した人）が持っている、まだ閉じていない（IsClosed = false）商談を、人ごと・段階ごとに並べる。
 //   完了予定日が過ぎているものに印を付ける（SF の更新漏れを見つけて、/gem の書きかえ依頼につなげるため）
 export async function buildSfOpenDeals(uid) {
-  const owner = await firstUser();
-  if (!kinbotConfig().ready || !owner || owner.id !== uid) throw new Error('連携先（kinbot）が設定されていません');
+  const dataUid = await companyUid(uid);
   const deals = await rows('kinbot', 'list_deals', { from: monthsBack(11), to: ymd(jst()) });
   const emails = [...new Set(deals.map((d) => String(d.owner || '').toLowerCase()).filter((e) => /^[a-z0-9._-]+@neo-career\.co\.jp$/.test(e)))];
   if (!emails.length) return '# Salesforce 進行中の商談\n\nチームの人が見つかりませんでした。';

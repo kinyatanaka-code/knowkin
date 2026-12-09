@@ -22,7 +22,7 @@ import {
   addMemo, addPhoto, addTask, addVoice, requestCore, classifyMemoById, getPhoto, mergeCategory, updateCategory, deleteUnit, getState, growCore, growCoresIfChanged, updateUnit, coreText, getCore, getOpenTasks, getMemo, AI_SOURCES,
 } from './brain.js';
 import {
-  changePassword, clearFailures, createSession, createUser, destroySession, firstUser, getLinkToken, login, noteFailure,
+  changePassword, clearFailures, companyAccess, createSession, createUser, destroySession, firstUser, getLinkToken, login, noteFailure, userName,
   rotateLinkToken, signupState, tooManyAttempts, userFromLinkToken, userFromSession,
   SESSION_MAX_AGE,
 } from './auth.js';
@@ -484,10 +484,11 @@ function logMcp(uid, client, req, res) {
 }
 async function serveMcp(uid, req, res, ai = '', client = '') {
   logMcp(uid, client || ai || 'キー付きURL', req, res);
-  // 連携先の道具は、連携先の鍵を設定した人（いちばん最初のアカウント）だけに出す。ほかの人に会社のデータを読ませないため
-  const owner = await firstUser();
-  const upstream = owner && owner.id === uid ? await upstreamTools().catch(() => []) : [];
-  const server = buildMcpServer(uid, { ai, upstream });
+  // 連携先の道具（kinbot・kincall・kinXs）と商談の記録は、持ち主と会社のメールアドレスの人だけに出す。社外の人に会社のデータを読ませないため
+  //（2026-12-09 田中さん「鶴川さんにはknowkinを登録してもらう。ネオキャリアの人間のため」。前は持ち主だけ）
+  const acc = await companyAccess(uid);
+  const upstream = acc.allowed ? await upstreamTools().catch(() => []) : [];
+  const server = buildMcpServer(uid, { ai, upstream, bizUid: acc.allowed ? acc.ownerId : uid, who: await userName(uid) });
   // 結果は1回のJSONで返す（ストリームで返すと、AIによっては受け取れずに待ち続けるため）
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => { transport.close(); server.close(); });

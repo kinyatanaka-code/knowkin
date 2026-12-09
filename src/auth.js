@@ -106,6 +106,26 @@ export async function firstUser() {
   const { rows } = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
   return rows[0] ? publicUser(rows[0]) : null;
 }
+
+/** 会社のデータ（kinbot・kincall・kinXs の道具と、持ち主のアカウントに取り込んだ商談の記録・提案資料の見た目）を使ってよい人か。
+ *  持ち主（最初のアカウント）と、会社のメールアドレス（COMPANY_DOMAIN、既定 neo-career.co.jp）の人だけ。
+ *  連携先の鍵は持ち主のものなので、社外の人や個人のアドレスには出さない。記憶（自分の脳）はこれまでどおり人ごとに分かれたまま
+ *  （2026-12-09 田中さん「鶴川さんにはknowkinを登録してもらう。ネオキャリアの人間のため」） */
+export async function companyAccess(uid) {
+  const owner = await firstUser();
+  if (!owner) return { allowed: false, ownerId: null };
+  if (owner.id === uid) return { allowed: true, ownerId: owner.id };
+  const domain = String(process.env.COMPANY_DOMAIN ?? 'neo-career.co.jp').trim().toLowerCase();
+  const u = (await pool.query('SELECT email FROM users WHERE id = $1', [uid])).rows[0];
+  const allowed = Boolean(domain && u && String(u.email || '').toLowerCase().endsWith('@' + domain));
+  return { allowed, ownerId: owner.id };
+}
+
+/** コネクタの案内文に入れる、その人の名前（無ければ「本人」） */
+export async function userName(uid) {
+  const u = (await pool.query('SELECT name FROM users WHERE id = $1', [uid])).rows[0];
+  return (u && String(u.name || '').trim()) || '本人';
+}
 export async function getLinkToken(uid) {
   return (await pool.query('SELECT link_token FROM users WHERE id = $1', [uid])).rows[0]?.link_token;
 }

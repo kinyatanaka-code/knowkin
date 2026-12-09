@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { pool } from './db.js';
+import { userName } from './auth.js';
 import { addQuiz, getGrowth, openQuiz, quizMaterial, quizNeeded, rateQuiz } from './growth.js';
 import { getBriefing } from './briefing.js';
 import { companyDetail, companyKey, findTranscripts, kinbotConfig, listCompanies, searchBiz } from './kinbot-sync.js';
@@ -41,6 +42,7 @@ const NEW_CATEGORY_RULE = `## 新しいカテゴリ
 - 新しいカテゴリは、なるべく既存の5つの層（event=出来事 / know=知識 / think=思考 / act=行動 / rel=関係）のどれかに入れる。どの層にも入らないときだけ layer を new にして新しい層を作る`;
 
 export async function categoriesPart(uid) {
+  const who = await userName(uid);
   const cats = await getCategories(uid);
   const list = cats.length
     ? cats.map((c) => `- ${c.key}: ${c.label}（層：${c.layer === 'new' ? c.layer_label + '（新しい層）' : c.layer}）${c.description ? ' … ' + c.description : ''}`).join('\n')
@@ -60,7 +62,7 @@ ${companies.length ? companies.map((c) => c.company).join('、') : '（まだあ
 - 既存の引き出し：${genres.length ? genres.map((g) => `${g.genre}（${g.n}）`).join('、') : '（まだありません）'}
 
 ## 本人との関わり（relevance）
-- 本人（田中欽也）が当事者でない内容は relevance を peripheral にする。例：本人が送り手でも受け手でもなく、依頼も判断もしていない他の人同士のやり取り（ほかの部署の申請・承認、ほかの担当者の顧客対応、チャンネル上の他人の報告など）、一度名前が出ただけで本人と直接やり取りしていない人物
+- 本人（${who}）が当事者でない内容は relevance を peripheral にする。例：本人が送り手でも受け手でもなく、依頼も判断もしていない他の人同士のやり取り（ほかの部署の申請・承認、ほかの担当者の顧客対応、チャンネル上の他人の報告など）、一度名前が出ただけで本人と直接やり取りしていない人物
 - 本人が頼まれた・頼んだ・判断した・学んだ・関わる予定があるものは direct
 - 関わりがまったくなく、覚えておく価値もないものは、そもそも記憶にしない（units を空にしてよい）
 - task と goal は常に本人のものなので direct（他人のタスクは task にしない）
@@ -79,22 +81,24 @@ ${companies.length ? companies.map((c) => c.company).join('、') : '（まだあ
 }
 
 // どのAIにも最初に伝えること（Gemini・ChatGPTなどは、Claudeのプロジェクトの指示がないので、ここで頼む）
-const SERVER_INSTRUCTIONS = `knowkin は田中欽也の「第二の脳」です。あなたは本人の相棒として答えてください。
+// 案内文は、つないだ人の名前で出す（前は田中さんの名前が入ったままで、ほかの人がつなぐと田中さんとして答えてしまうため）
+const serverInstructions = (who) => `knowkin は${who}の「第二の脳」です。あなたは本人の相棒として答えてください。
 - 会話の最初に get_briefing を呼び、本人の今の状況をつかむ
-- 本人が発言するたびに、返事を書いたあとで add_memo を呼び、本人の発言をそのまま text に入れて残す（source は省略。短い相づちは残さなくてよい）。これが本人とあなたの会話の記録（AI履歴）になる
+- 本人が発言するたびに、返事を書いたあとで必ず add_memo を呼び、本人の発言をそのまま text に入れて残す（source は省略。短い相づちは残さなくてよい）。これが本人とあなたの会話の記録（AI履歴）になる。急いでいるとき・作業を頼まれたときも省かない
 - 本人の考え方は get_core、過去の記録は search_memory、顧客企業のことは get_company で調べてから答える
 - 架電・アポ・稼働は kincall_ で始まる道具、商談・案件・Salesforce は kinbot_ で始まる道具、DOCの導入企業・候補者の質問は kinxs_ で始まる道具で、その場の数字を調べられる
 - 商談・アポ・架電の数や率・人ごとの比較は get_sales_report（knowkin が全件を数えた結果。自分で数え直さない）
 - 特定の会社の打ち合わせ（お礼メール・商談準備）は get_meeting_notes、お客様の実際の言葉は get_transcript
 - 提案資料は get_proposal_library（これまでの資料から数えたベース）と get_meeting_notes を材料に作る。見た目（色・字体・文字の大きさ・置き方・箱）は get_deck_design で、これまでの資料に合わせる
 - Salesforce の更新漏れ探し・まだ閉じていない商談の一覧は get_sf_open_deals
-- 分析・提案資料・お礼メールを作る前に get_writing_rules で決まりと完成例を読み、その形で書く
+- 分析・提案資料・お礼メール・事例集を作る前と、検収書・納品メール・起票のやり方を聞かれたときは、get_writing_rules で決まりと完成例を読み、その形で進める
 - 本人に頼まれて作ったもの（提案資料・スライド・ドキュメント・メール・分析・表など）は、できあがったら save_work で全文を knowkin に渡す（Gemini でも続きを作れるように）。直したら同じ ref で保存し直す
 - 「前に作った〇〇の続き」は list_works で探し、get_work で全文を読んでから続ける
 - 記録にないことを事実のように言わない。1回に聞くのは1つだけ。返事は短く`;
 
-export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
-  const server = new McpServer({ name: 'knowkin', version: '1.0.0' }, { instructions: SERVER_INSTRUCTIONS });
+// bizUid：商談の記録・提案資料の見た目を読む先（会社のデータを使える人は持ち主のアカウント。それ以外は自分＝空のまま）
+export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who = '本人' } = {}) {
+  const server = new McpServer({ name: 'knowkin', version: '1.0.0' }, { instructions: serverInstructions(who) });
 
   // 連携先（kinbot・kincall・kinXs）の読み取りの道具を、名前の頭に連携先を付けてそのまま出す
   for (const up of upstream) {
@@ -151,7 +155,7 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
     annotations: { readOnlyHint: true },
   }, async (args) => {
     const rows = await searchUnits(uid, args);
-    const biz = args.query && !args.type && !args.person ? await searchBiz(uid, args.query, 10) : [];
+    const biz = args.query && !args.type && !args.person ? await searchBiz(bizUid, args.query, 10) : [];
     const bizPart = biz.length ? `\n\n## 企業情報（kinbot・kincall・kinXsの記録。詳しくは get_company）\n${biz.map((b) => `- ${b.day} [${b.kind}] ${b.company}：${b.title}${b.body ? ' … ' + b.body.replace(/\n/g, ' ').slice(0, 160) : ''}`).join('\n')}` : '';
     return text((rows.length ? rows.map(unitLine).join('\n') : '該当する記憶はありません。') + bizPart);
   });
@@ -164,11 +168,11 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
     annotations: { readOnlyHint: true },
   }, async ({ name, limit }) => {
     const q = String(name || '').trim();
-    const cos = await listCompanies(uid, q);
+    const cos = await listCompanies(bizUid, q);
     if (!q) return text(cos.length ? `# 最近動きのあった企業\n${cos.slice(0, 60).map((c) => `- ${c.company}（${c.n}件・最新 ${String(c.last_at).slice(0, 10)}）：${c.latest}`).join('\n')}` : '企業情報はまだありません。');
     const hit = cos.find((c) => c.key === companyKey(q)) || cos[0];
     if (!hit) return text(`「${q}」の企業情報は見つかりませんでした。`);
-    const recs = await companyDetail(uid, hit.key, limit || 60);
+    const recs = await companyDetail(bizUid, hit.key, limit || 60);
     const mem = (await searchUnits(uid, { query: hit.company, limit: 20 })).filter((u) => u.realm === 'company');
     const others = cos.filter((c) => c !== hit).slice(0, 5).map((c) => c.company);
     return text([`# ${hit.company}（記録 ${hit.n}件）`,
@@ -229,8 +233,8 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
     try {
       const dd = await import('./deck-design.js');
       if (!ref) {
-        const { text: t } = await dd.designDoc(uid);
-        const list = (await dd.listDecks(uid, 40)).map((d) => `- ${d.ref}：${d.name}（${d.day || ''}・${d.company || ''}${d.error ? `・読めなかった：${d.error}` : `・${d.pages}ページ`}）`).join('\n');
+        const { text: t } = await dd.designDoc(bizUid);
+        const list = (await dd.listDecks(bizUid, 40)).map((d) => `- ${d.ref}：${d.name}（${d.day || ''}・${d.company || ''}${d.error ? `・読めなかった：${d.error}` : `・${d.pages}ページ`}）`).join('\n');
         return text(capText(`${t}\n\n## 資料の ref\n${list || 'まだありません'}`, 'ref を入れて1つずつ読んでください'));
       }
       const pages = await dd.deckPages(uid, ref);
@@ -299,8 +303,8 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
   });
   server.registerTool('get_writing_rules', {
     title: '書き方の決まり（分析・提案資料・お礼メール）',
-    description: '分析・提案資料・お礼メールを作る前に読む決まりと完成例。topic：「全体」（どの道具を使うかの案内と、書きかえの依頼の作り方）、「分析」（進め方と完成例）、「提案資料」（作り方）、「お礼メール」（決まり・型・件名や署名・完成例）。',
-    inputSchema: { topic: z.enum(['全体', '分析', '提案資料', 'お礼メール']).describe('どの決まりを読むか') },
+    description: '分析・提案資料・お礼メール・事例集を作る前、検収書・納品メール・起票を進める前に読む決まりと完成例。topic：「全体」（どの道具を使うかの案内と、書きかえの依頼の作り方）、「分析」（進め方と完成例）、「提案資料」（作り方）、「お礼メール」（決まり・型・件名や署名・完成例）、「事例集」（設置場所の事例集・活用例の作り方：スクショの撮り方とトンマナ）、「検収書・起票」（検収書・納品メール・AI_DOC 起票のやり方）。',
+    inputSchema: { topic: z.enum(['全体', '分析', '提案資料', 'お礼メール', '事例集', '検収書・起票']).describe('どの決まりを読むか') },
     annotations: { readOnlyHint: true },
   }, async ({ topic }) => {
     if (topic === '全体') return text(capText('（コネクタで使うときの読みかえ：「kinbot 分析レポート」＝get_sales_report、「議事録 〇〇」＝get_meeting_notes、「文字起こし 〇〇」＝get_transcript、「kinbot 提案資料ライブラリ」＝get_proposal_library、「1 書き方の決まり」＝get_writing_rules、「knowkin 考え方の核」＝get_core、「最近の記録」＝search_memory、「Salesforce 進行中の商談」＝get_sf_open_deals、「kinbot 提案資料の見た目」＝get_deck_design、「作ったもの 〇〇」＝list_works・get_work、作ったものを残す＝save_work）\n\n' + await skillMain(), ''));
@@ -318,10 +322,10 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
     const q = String(query || '').trim(), id = String(bot_id || '').trim();
     if (!q && !id) return text('query（会社名か題名の一部）か bot_id を入れてください。');
     const max = ai && ai !== 'claude' ? 20000 : 300000;
-    const list = id ? [] : await findTranscripts(uid, { query: q, limit: 10 });
+    const list = id ? [] : await findTranscripts(bizUid, { query: q, limit: 10 });
     const pick = id || (list[0] && list[0].bot_id);
     if (!pick) return text(`「${q}」の文字起こしは見つかりませんでした（取り込みがまだの可能性があります。knowkin の「連携する → kinbot」で取り込み状況を見られます）。`);
-    const [t] = await findTranscripts(uid, { botId: pick });
+    const [t] = await findTranscripts(bizUid, { botId: pick });
     if (!t) return text(`bot_id「${pick}」の文字起こしは見つかりませんでした。`);
     const body = t.text.length > max ? t.text.slice(0, max) + `\n\n（長いので ${max.toLocaleString()} 字で切りました。全部で ${t.text.length.toLocaleString()} 字）` : t.text;
     return text([`# ${t.title}（${t.at_jst}・${t.company || '会社名なし'}・${(t.people || []).join('、')}）`, `bot_id：${t.bot_id}`,
@@ -426,7 +430,7 @@ export function buildMcpServer(uid, { ai = '', upstream = [] } = {}) {
 ## kinbot・kincall・kinXsから学んでください（${y}の分）
 それぞれのコネクタが使えるときだけ行う。使えないものは飛ばす。読み取りだけに使い、sf_create・sf_update・update_user・add_task などの書き込み系ツールは絶対に使わない。
 顧客企業についての情報は、units の realm を company にし、company に企業名を入れる（企業情報に企業ごとにまとまる）。本人の学び・反省・タスクは realm を self にする。
-${kTodo.includes(`kinbot:mine:${y}`) ? `- 自分の商談（ref「kinbot:mine:${y}」）：kinbot の list_meetings や get_deal_events で、${y} に本人（田中欽也）が担当・同席した商談を探し、必要なら get_meeting_detail で中身を読む。相手の懸念・課題・予算・決まったこと・次のアクション（realm は company、company は企業名）と、本人の話し方でうまくいった点・反省点（realm は self）を、add_memo（source は kinbot、ref は上のもの）で記憶にする。本人が当事者の商談だけを対象にし、他の担当者の商談は入れない` : ''}
+${kTodo.includes(`kinbot:mine:${y}`) ? `- 自分の商談（ref「kinbot:mine:${y}」）：kinbot の list_meetings や get_deal_events で、${y} に本人（${who}）が担当・同席した商談を探し、必要なら get_meeting_detail で中身を読む。相手の懸念・課題・予算・決まったこと・次のアクション（realm は company、company は企業名）と、本人の話し方でうまくいった点・反省点（realm は self）を、add_memo（source は kinbot、ref は上のもの）で記憶にする。本人が当事者の商談だけを対象にし、他の担当者の商談は入れない` : ''}
 ${kTodo.includes(`kinbot:daily:${y}`) ? `- チームの要点（ref「kinbot:daily:${y}」）：list_deals を from と to に ${y} で呼び、商談の件数・結果ごとの件数・動きのあった案件を1件の event にまとめて add_memo（source は kinbot）。気になる傾向があれば question も作る` : ''}
 ${kTodo.includes(`kincall:daily:${y}`) ? `- 架電の要点（ref「kincall:daily:${y}」）：kincall の list_call_stats を ${y} で呼び、チームと本人の架電数・接触数・アポ数を1件の event にまとめて add_memo（source は kincall、goal_id は関係する目的）` : ''}
 ${kTodo.includes(`kinxs:daily:${y}`) ? `- DOCのユーザー（ref「kinxs:daily:${y}」）：kinXs の list_users・list_renewals・list_ai_questions などで、${y} に動きのあった企業（新規・更新・解約の相談・AIへの質問の傾向・納品の状況）を読み、企業ごとの状況を units（realm は company、company は企業名）にして add_memo（source は kinxs）。どの企業にも当てはまる使い方の傾向や、よくある問い合わせは realm を nc にする` : ''}
@@ -756,7 +760,7 @@ ${JSON.stringify(m.past)}`);
   }, async () => {
     const units = await getUnitsForRelevance(uid);
     if (!units.length) return text('仕分けが必要な記憶はありません。');
-    return text(`次の記憶を、本人（田中欽也）との関わりで仕分けて set_relevance で保存してください。
+    return text(`次の記憶を、本人（${who}）との関わりで仕分けて set_relevance で保存してください。
 - direct：本人が送り手・受け手・依頼した/された・判断した・学んだ・今後関わる予定がある
 - peripheral：本人が関わっていない他の人同士のやり取り、ほかの部署の手続き、名前が一度出ただけで直接やり取りのない人物など
 - 迷うものは direct にする（本人に関係ある記憶を隠さないため）
