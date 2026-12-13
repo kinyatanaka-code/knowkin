@@ -1683,15 +1683,15 @@ const IC={
 const icon=(k)=>`<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 const TOOLS=[
   {group:'Google',items:[{id:'google',name:'Google',sub:'Gmail・チャット',ic:'mail',c:'#5CD2FF'}]},
-  {group:'AI',items:[{id:'claude',name:'Claude',ic:'chat',c:'#B07CFF'},{id:'gemini',name:'Gemini',ic:'orbit',c:'#FF6FC8'},{id:'chatgpt',name:'GPT',ic:'cube',c:'#5CD2FF'},{id:'copilot',name:'Copilot',ic:'plane',c:'#7EE08A'}]},
+  {group:'AI',items:[{id:'claude',name:'Claude',ic:'chat',c:'#B07CFF'},{id:'gemini',name:'Gemini',ic:'orbit',c:'#FF6FC8'},{id:'chatgpt',name:'GPT',ic:'cube',c:'#5CD2FF'},{id:'copilot',name:'Copilot',ic:'plane',c:'#7EE08A'},{id:'musu',name:'musu',img:'/musu.png',c:'#1F7BFF'}]},
   {group:'会議',items:[{id:'zoom',name:'Zoom',ic:'video',c:'#6F9BFF'}]},
-  {group:'メモ・録音',items:[{id:'musu',name:'musu',img:'/musu.png',c:'#1F7BFF'}]},
   {group:'社内ツール',items:[{id:'kinbot',name:'kinbot',ic:'case',c:'#4FE3C1'},{id:'kincall',name:'kincall',ic:'phone',c:'#FF6FC8'},{id:'kinxs',name:'kinXs',ic:'build',c:'#F5D76E'}]},
 ];
 const AI_HOW={
   claude:'Claude の「カスタマイズ」→「コネクタ」→「カスタムコネクタを追加」でこのURLを貼り、「接続」を押すと knowkin のログイン画面が開きます。会社の Team・Enterprise では、組織のオーナーが「組織の設定」→「コネクタ」で追加します。',
   gemini:'個人のGoogleアカウントの Gemini で「アプリ」→「カスタムアプリ」にこのURLを追加します（米国・英語のみの機能で、会社のアカウントでは使えません）。会社の Gemini では「共有する」の GitHub への書き出しを使ってください。',
   chatgpt:'ChatGPT の設定で「コネクタ」（開発者モード）を開き、このURLでカスタムコネクタを作ります。',
+  musu:'musu の MCP（コネクタ）の設定で、このURLを入れ、ヘッダ Authorization に「knowkin の API キー」（画面のいちばん上の Bearer ○○）を入れます。ヘッダを入れられないときは、下の「ログインなしでつなぐURL」を使います。',
   copilot:'Copilot Studio のエージェントで「ツールを追加」→「Model Context Protocol」を選び、このURLを登録します。',
 };
 // 本人が差し替えた画像があればそれを、なければ knowkin の絵を出す
@@ -1727,7 +1727,7 @@ async function renderConnect(p){
   if(ui.view!=='connect')return;
   const a=ui.account,up=ui.upstreams.list||[],ac=ui.aiClients;
   const aiOn=k=>ac.clients.some(c=>c.key===k)||ac.used.some(u=>u.key===k);
-  const st={google:a.google&&a.google.linked,claude:aiOn('claude'),gemini:aiOn('gemini'),chatgpt:aiOn('chatgpt'),copilot:aiOn('copilot'),zoom:null};
+  const st={google:a.google&&a.google.linked,claude:aiOn('claude'),gemini:aiOn('gemini'),chatgpt:aiOn('chatgpt'),copilot:aiOn('copilot'),musu:aiOn('musu'),zoom:null};
   for(const u of up)st[u.key]=u.ok;
   //   knowkin の API キー（2026-12-13 田中さん「knowkinのAPIのbearキーをつけて」。設定の画面を隠したので、ここで見られるように）
   const keyBox=`<section class="tool-group"><h4>knowkin の API キー</h4><div class="sheet" style="margin:0">
@@ -1761,11 +1761,6 @@ function renderToolDetail(){
       <div class="actions" style="justify-content:flex-start"><button type="button" class="ghost" data-node="ai" data-aif="${id}">AI履歴を見る</button>${id==='claude'?'<button class="ghost" id="disconnect">Claude.aiとの接続をすべて切る</button>':''}</div>
       <details id="mcplog" style="margin-top:10px"><summary>AIからの呼び出し（直近30件）</summary><div class="hint" id="mcplogbody">読み込んでいます…</div></details></div>`;
   }
-  else if(id==='musu'){h=`<div class="sheet"><p class="hint" style="margin:0 0 8px">musu の文字起こし・メモを knowkin に送ると、未整理のメモとして入り、Claude との会話で「整理」と言えば記憶に仕分けます。musu の送り先（Webhook・API）に、下のURLと Authorization を入れてください。</p>
-      <p class="hint" style="margin:0 0 4px">送り先のURL（本文は JSON で text に文字起こし、source に voicememo。長い文字起こしは1時間分ずつに分けて入ります）</p>
-      <div class="copyrow"><input id="musu-url" readonly value="${esc(location.origin+'/api/memos')}" aria-label="musu の送り先URL"><button class="ghost" data-copy="musu-url">コピー</button></div>
-      <p class="hint" style="margin:8px 0 4px">Authorization</p>
-      <div class="copyrow"><input id="musu-key" readonly value="Bearer ${esc(a.key)}" aria-label="musu の Authorization"><button class="ghost" data-copy="musu-key">コピー</button></div></div>`;}
   else if(id==='zoom'){h=`<div class="sheet"><p class="hint" style="margin:0">Zoom の商談は、kinbot が録画・文字起こし・要約をしています。knowkin には kinbot 経由で、企業ごとの「商談」として毎時入ります。kinbot のアイコンから取り込みの状況を確かめられます。</p></div>`;}
   else{
     const u=(ui.upstreams.list||[]).find(x=>x.key===id);

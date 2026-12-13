@@ -500,7 +500,12 @@ app.post('/mcp', async (req, res) => {
   try {
     const h = req.get('authorization') || '';
     const uid = h.startsWith('Bearer ') ? await userIdFromAccessToken(h.slice(7)) : null;
-    if (!uid) return mcpUnauthorized(req, res);
+    if (!uid) {
+      //   OAuth を使えない AI（musu など）は、連携キーを Bearer で付けてつなぐ（2026-12-13 田中さん。キー入りURL /mcp/<キー> と同じ扱い）
+      const user = h.startsWith('Bearer ') ? await mcpUser(h.slice(7).trim()) : null;
+      if (!user) return mcpUnauthorized(req, res);
+      return await serveMcp(user.id, req, res, '', 'APIキー（ヘッダ）');
+    }
     const client = await clientNameFromAccessToken(h.slice(7));
     await serveMcp(uid, req, res, aiKeyFromClient(client), client);
   } catch (e) {
