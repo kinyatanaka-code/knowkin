@@ -465,6 +465,7 @@ function aiKeyFromClient(name) {
   if (n.includes('chatgpt') || n.includes('openai')) return 'chatgpt';
   if (n.includes('gemini') || n.includes('google')) return 'gemini';
   if (n.includes('copilot') || n.includes('microsoft')) return 'copilot';
+  if (n.includes('musu')) return 'musu';
   return 'ai';
 }
 // AIからの呼び出しを記録する（どのAIが・何を呼んで・何秒かかって・どれだけ返したか）
@@ -495,6 +496,8 @@ async function serveMcp(uid, req, res, ai = '', client = '') {
   await server.connect(transport);
   await transport.handleRequest(req, res, req.body);
 }
+// キーでつなぐAI（OAuth を使わない）は名前が分からないので、URL の ?ai=musu などで決める。AI履歴に、そのAIの名前で残すため（2026-12-13 田中さん）
+const aiFromQuery = (req) => { const k = String(req.query.ai || '').toLowerCase(); return AI_SOURCES[k] && k !== 'ai' ? k : ''; };
 // OAuthでログインしてつなぐURL（Claude.aiのカスタムコネクタにはこちらを登録）
 app.post('/mcp', async (req, res) => {
   try {
@@ -504,7 +507,8 @@ app.post('/mcp', async (req, res) => {
       //   OAuth を使えない AI（musu など）は、連携キーを Bearer で付けてつなぐ（2026-12-13 田中さん。キー入りURL /mcp/<キー> と同じ扱い）
       const user = h.startsWith('Bearer ') ? await mcpUser(h.slice(7).trim()) : null;
       if (!user) return mcpUnauthorized(req, res);
-      return await serveMcp(user.id, req, res, '', 'APIキー（ヘッダ）');
+      const ai = aiFromQuery(req);
+      return await serveMcp(user.id, req, res, ai, ai || 'APIキー（ヘッダ）');
     }
     const client = await clientNameFromAccessToken(h.slice(7));
     await serveMcp(uid, req, res, aiKeyFromClient(client), client);
@@ -525,7 +529,8 @@ app.post('/mcp/:key', async (req, res) => {
   try {
     const user = await mcpUser(req.params.key);
     if (!user) return res.status(404).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Unknown connector URL' }, id: null });
-    await serveMcp(user.id, req, res);
+    const ai = aiFromQuery(req);
+    await serveMcp(user.id, req, res, ai, ai);
   } catch (e) {
     console.error('MCP error', e);
     if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });

@@ -84,7 +84,7 @@ const strArr = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
 // 置き場所：self（自分の脳）/ company（企業情報・部署内）/ nc（ネオキャリアナレッジ・全社）
 export const REALMS = ['self', 'company', 'nc'];
 // AIとの会話（AI履歴）の取り込み元と表示名
-export const AI_SOURCES = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', copilot: 'Copilot', ai: 'その他のAI' };
+export const AI_SOURCES = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', copilot: 'Copilot', musu: 'musu', ai: 'その他のAI' };
 // 業務ツールからの取り込み（既定で企業情報に入る）
 export const BIZ_SOURCES = ['kinbot', 'kincall', 'kinxs', 'sf', 'drive'];
 function realmFor(r, source, type) {

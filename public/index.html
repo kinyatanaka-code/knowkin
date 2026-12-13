@@ -1691,7 +1691,7 @@ const AI_HOW={
   claude:'Claude の「カスタマイズ」→「コネクタ」→「カスタムコネクタを追加」でこのURLを貼り、「接続」を押すと knowkin のログイン画面が開きます。会社の Team・Enterprise では、組織のオーナーが「組織の設定」→「コネクタ」で追加します。',
   gemini:'個人のGoogleアカウントの Gemini で「アプリ」→「カスタムアプリ」にこのURLを追加します（米国・英語のみの機能で、会社のアカウントでは使えません）。会社の Gemini では「共有する」の GitHub への書き出しを使ってください。',
   chatgpt:'ChatGPT の設定で「コネクタ」（開発者モード）を開き、このURLでカスタムコネクタを作ります。',
-  musu:'musu の MCP（コネクタ）の設定で、このURLを入れ、ヘッダ Authorization に「knowkin の API キー」（画面のいちばん上の Bearer ○○）を入れます。ヘッダを入れられないときは、下の「ログインなしでつなぐURL」を使います。',
+  musu:'musu の MCP（コネクタ）の設定で、このURL（末尾の ?ai=musu で、musu との会話として AI履歴に残ります）を入れ、ヘッダ Authorization に「knowkin の API キー」（画面のいちばん上の Bearer ○○）を入れます。ヘッダを入れられないときは、下の「ログインなしでつなぐURL」を使います。',
   copilot:'Copilot Studio のエージェントで「ツールを追加」→「Model Context Protocol」を選び、このURLを登録します。',
 };
 // 本人が差し替えた画像があればそれを、なければ knowkin の絵を出す
@@ -1753,10 +1753,10 @@ function renderToolDetail(){
     // 会社の Gemini はコネクタが使えないので、会話を自動で残す拡張機能を案内する（2026-11-22）
     const gemExt=id==='gemini'?`<div style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(255,111,200,.08)"><b>会話を自動で残す（会社の Gemini でも使える）</b><p class="hint" style="margin:6px 0 8px">Chrome の拡張機能「knowkin for Gemini」を入れると、gemini.google.com でのやりとりが、押さなくても AI履歴に残ります。①下からダウンロードして解凍 ②Chrome で chrome://extensions を開き、右上の「デベロッパーモード」をオン ③「パッケージ化されていない拡張機能を読み込む」で解凍したフォルダを選ぶ ④拡張機能のアイコンを押し、連携キーを貼って保存。スマホの Gemini アプリの会話も、このパソコンの Chrome が開いている間、30分ごとに拾います（裏のタブで最近の会話を開いて読み、2分ほどで閉じます）。</p><a class="ghost" href="/knowkin-gemini-ext.zip" download style="display:inline-block;text-decoration:none">拡張機能をダウンロード</a><p class="hint" style="margin:10px 0 6px"><b>自動で最新にする（Windows）</b>：下のファイルを1回ダブルクリックすると、GitHub の最新を15分ごとに取ってきて入れ替わるようになります。初回だけ、開いたフォルダ（%LOCALAPPDATA%\\knowkin-gemini）を「パッケージ化されていない拡張機能を読み込む」で選んでください（前に入れた分は削除してよい）。</p><a class="ghost" href="/knowkin-gemini-autoupdate.cmd" download style="display:inline-block;text-decoration:none">自動更新を入れる（.cmd）</a></div>`:'';
     h=`<div class="sheet">${gemExt}<p class="hint" style="margin:0 0 8px">${esc(AI_HOW[id])}</p>
-      <div class="copyrow"><input id="acc-mcp" readonly value="${esc(a.mcpUrl)}" aria-label="コネクタURL"><button class="ghost" data-copy="acc-mcp">コピー</button></div>
+      <div class="copyrow"><input id="acc-mcp" readonly value="${esc(a.mcpUrl+(id==='musu'?'?ai=musu':''))}" aria-label="コネクタURL"><button class="ghost" data-copy="acc-mcp">コピー</button></div>
       <details style="margin:0 0 10px"><summary>ログインなしでつなぐURL（上でうまくいかないとき）</summary>
         <p class="hint" style="margin:8px 0 6px">連携キー入りのURLです。パスワードと同じなので人に見せないでください。</p>
-        <div class="copyrow"><input id="acc-keyurl" readonly value="${esc(a.keyUrl)}" aria-label="連携キー入りのURL"><button class="ghost" data-copy="acc-keyurl">コピー</button></div></details>
+        <div class="copyrow"><input id="acc-keyurl" readonly value="${esc(a.keyUrl+(id==='musu'?'?ai=musu':''))}" aria-label="連携キー入りのURL"><button class="ghost" data-copy="acc-keyurl">コピー</button></div></details>
       <p class="hint" style="margin:0 0 10px">${used.length?`最後に使われたのは ${esc(new Date(used[0].last).toLocaleString('ja-JP'))}。`:'まだ呼び出しはありません。'}このAIとの会話は「AI履歴」に残ります。</p>
       <div class="actions" style="justify-content:flex-start"><button type="button" class="ghost" data-node="ai" data-aif="${id}">AI履歴を見る</button>${id==='claude'?'<button class="ghost" id="disconnect">Claude.aiとの接続をすべて切る</button>':''}</div>
       <details id="mcplog" style="margin-top:10px"><summary>AIからの呼び出し（直近30件）</summary><div class="hint" id="mcplogbody">読み込んでいます…</div></details></div>`;
