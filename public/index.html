@@ -492,6 +492,21 @@ body:not([data-view="brain"]):not([data-view="layer"]) .mainc .panel{margin-top:
   .topbar .magnets{width:100%;justify-content:flex-start}
 }
 
+
+/* ---- しばらくは「記憶する」「連携する」だけにする（2026-12-13 田中さん「基本スマホで見る。記憶すると連携する以外一旦非表示」）
+   ほかの画面は消さずに隠すだけ。戻すときは SIMPLE_VIEWS を空にして、このかたまりを消す ---- */
+body.simple .side-main [data-view="share"],body.simple .side-sub,body.simple #magnets,body.simple #space{display:none!important}
+body.simple .side-main{border-bottom:0;padding-bottom:0}
+@media (max-width:860px){
+  /* スマホ：上に小さく名前、下に大きな2つのボタン（親指で押せる位置） */
+  body.simple .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  body.simple .side{position:fixed;left:0;right:0;bottom:0;z-index:20;border-radius:20px 20px 0 0;border-bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -8px 24px rgba(0,0,0,.35)}
+  body.simple .side-brand{display:none}
+  body.simple .sidepill{padding:14px 8px;font-size:17px}
+  body.simple .topbar{padding:2px 2px 10px;margin-bottom:12px}
+  body.simple .page-title{font-size:24px}
+  body.simple .mainc{font-size:16px}
+}
 .review-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:14px;background:var(--panel,#0f1736);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.25)}
 .review-top span{font-size:14px;color:var(--muted)}.review-top b{color:var(--text,#fff);font-size:18px}
 .done-box{margin-top:10px}.done-box summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0}
@@ -1399,6 +1414,7 @@ async function addTaskUI(){
 
 // ---- 行動の画面（全画面・白と緑） ----
 function openAct(from){
+  if(SIMPLE_VIEWS.length)return;   // タスクの画面もいまは隠す
   const v=$('actview');if(ui.actOpen){renderActView();return;}
   ui.actOpen=true;renderActView();
   const r=from&&from.getBoundingClientRect();const x=r?r.left+r.width/2:innerWidth/2,y=r?r.top+r.height/2:innerHeight/2;
@@ -1826,7 +1842,9 @@ function renderNav(){
   $('space').hidden=!(ui.view==='brain'||ui.view==='layer');
   document.body.dataset.view=ui.view;
 }
-function render(){renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
+// 見せる画面（空なら全部）。それ以外の画面に行こうとしたら「記憶する」に戻す
+var SIMPLE_VIEWS=['rec','connect'];
+function render(){if(SIMPLE_VIEWS.length){document.body.classList.add('simple');if(!SIMPLE_VIEWS.includes(ui.view))ui.view='rec';if(ui.actOpen)closeAct();}renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
 // 脳を見る：脳の下には、見方の案内と最近の記憶だけ
 function renderBrainHome(p){
   const n=(state.units||[]).filter(u=>!isPeri(u)).length;
