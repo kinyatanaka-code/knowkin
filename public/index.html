@@ -1685,6 +1685,7 @@ const TOOLS=[
   {group:'Google',items:[{id:'google',name:'Google',sub:'Gmail・チャット',ic:'mail',c:'#5CD2FF'}]},
   {group:'AI',items:[{id:'claude',name:'Claude',ic:'chat',c:'#B07CFF'},{id:'gemini',name:'Gemini',ic:'orbit',c:'#FF6FC8'},{id:'chatgpt',name:'GPT',ic:'cube',c:'#5CD2FF'},{id:'copilot',name:'Copilot',ic:'plane',c:'#7EE08A'}]},
   {group:'会議',items:[{id:'zoom',name:'Zoom',ic:'video',c:'#6F9BFF'}]},
+  {group:'メモ・録音',items:[{id:'musu',name:'musu',img:'/musu.png',c:'#1F7BFF'}]},
   {group:'社内ツール',items:[{id:'kinbot',name:'kinbot',ic:'case',c:'#4FE3C1'},{id:'kincall',name:'kincall',ic:'phone',c:'#FF6FC8'},{id:'kinxs',name:'kinXs',ic:'build',c:'#F5D76E'}]},
 ];
 const AI_HOW={
@@ -1694,7 +1695,7 @@ const AI_HOW={
   copilot:'Copilot Studio のエージェントで「ツールを追加」→「Model Context Protocol」を選び、このURLを登録します。',
 };
 // 本人が差し替えた画像があればそれを、なければ knowkin の絵を出す
-const tIcon=t=>(ui.toolIcons||{})[t.id]?`<img src="${ui.toolIcons[t.id]}" alt="">`:icon(t.ic);
+const tIcon=t=>(ui.toolIcons||{})[t.id]?`<img src="${ui.toolIcons[t.id]}" alt="">`:t.img?`<img src="${t.img}" alt="">`:icon(t.ic);
 // 選んだ画像を128pxの正方形に縮めて保存する（大きい画像をそのまま持たないため）
 async function setToolIcon(tool,file){
   const img=await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ng(new Error('画像を読めませんでした'));i.src=URL.createObjectURL(file);});
@@ -1728,9 +1729,17 @@ async function renderConnect(p){
   const aiOn=k=>ac.clients.some(c=>c.key===k)||ac.used.some(u=>u.key===k);
   const st={google:a.google&&a.google.linked,claude:aiOn('claude'),gemini:aiOn('gemini'),chatgpt:aiOn('chatgpt'),copilot:aiOn('copilot'),zoom:null};
   for(const u of up)st[u.key]=u.ok;
-  p.innerHTML=TOOLS.map(g=>`<section class="tool-group"><h4>${esc(g.group)}</h4><div class="tool-grid">${g.items.map(t=>`
+  //   knowkin の API キー（2026-12-13 田中さん「knowkinのAPIのbearキーをつけて」。設定の画面を隠したので、ここで見られるように）
+  const keyBox=`<section class="tool-group"><h4>knowkin の API キー</h4><div class="sheet" style="margin:0">
+    <p class="hint" style="margin:0 0 6px">ほかのアプリから knowkin に送るときに、ヘッダ Authorization にこの値を入れます。パスワードと同じなので人に見せないでください。</p>
+    <div class="copyrow"><input id="acc-key" readonly value="Bearer ${esc(a.key)}" aria-label="Authorization"><button class="ghost" data-copy="acc-key">コピー</button></div>
+    <details style="margin-top:6px"><summary>送り先のURL</summary>
+      <p class="hint" style="margin:8px 0 4px">文字（JSON の text）</p><div class="copyrow"><input id="acc-memo2" readonly value="${esc(location.origin+'/api/memos')}" aria-label="文字の送り先"><button class="ghost" data-copy="acc-memo2">コピー</button></div>
+      <p class="hint" style="margin:8px 0 4px">録音（フォームの file）</p><div class="copyrow"><input id="acc-voice2" readonly value="${esc(a.voiceUrl)}" aria-label="録音の送り先"><button class="ghost" data-copy="acc-voice2">コピー</button></div></details>
+    <div class="actions" style="justify-content:flex-start;margin-top:6px"><button class="ghost" id="rotate">キーを作り直す</button></div></div></section>`;
+  p.innerHTML=keyBox+TOOLS.map(g=>`<section class="tool-group"><h4>${esc(g.group)}</h4><div class="tool-grid">${g.items.map(t=>`
     <button type="button" class="tool" data-tool="${t.id}" aria-pressed="${ui.tool===t.id}" style="--c:${t.c}" aria-label="${esc(t.name)}（${st[t.id]?'つながっています':st[t.id]===null?'kinbot経由':'未接続'}）">
-      <span class="tool-ic${ui.toolIcons[t.id]?' img':''}">${tIcon(t)}<i class="tool-dot ${st[t.id]?'on':st[t.id]===null?'via':''}"></i></span><span class="tool-name">${esc(t.name)}</span></button>`).join('')}</div></section>`).join('')
+      <span class="tool-ic${ui.toolIcons[t.id]||t.img?' img':''}">${tIcon(t)}<i class="tool-dot ${st[t.id]?'on':st[t.id]===null?'via':''}"></i></span><span class="tool-name">${esc(t.name)}</span></button>`).join('')}</div></section>`).join('')
     +`<div id="tooldetail"></div>`;
   renderToolDetail();
 }
@@ -1752,6 +1761,11 @@ function renderToolDetail(){
       <div class="actions" style="justify-content:flex-start"><button type="button" class="ghost" data-node="ai" data-aif="${id}">AI履歴を見る</button>${id==='claude'?'<button class="ghost" id="disconnect">Claude.aiとの接続をすべて切る</button>':''}</div>
       <details id="mcplog" style="margin-top:10px"><summary>AIからの呼び出し（直近30件）</summary><div class="hint" id="mcplogbody">読み込んでいます…</div></details></div>`;
   }
+  else if(id==='musu'){h=`<div class="sheet"><p class="hint" style="margin:0 0 8px">musu の文字起こし・メモを knowkin に送ると、未整理のメモとして入り、Claude との会話で「整理」と言えば記憶に仕分けます。musu の送り先（Webhook・API）に、下のURLと Authorization を入れてください。</p>
+      <p class="hint" style="margin:0 0 4px">送り先のURL（本文は JSON で text に文字起こし、source に voicememo。長い文字起こしは1時間分ずつに分けて入ります）</p>
+      <div class="copyrow"><input id="musu-url" readonly value="${esc(location.origin+'/api/memos')}" aria-label="musu の送り先URL"><button class="ghost" data-copy="musu-url">コピー</button></div>
+      <p class="hint" style="margin:8px 0 4px">Authorization</p>
+      <div class="copyrow"><input id="musu-key" readonly value="Bearer ${esc(a.key)}" aria-label="musu の Authorization"><button class="ghost" data-copy="musu-key">コピー</button></div></div>`;}
   else if(id==='zoom'){h=`<div class="sheet"><p class="hint" style="margin:0">Zoom の商談は、kinbot が録画・文字起こし・要約をしています。knowkin には kinbot 経由で、企業ごとの「商談」として毎時入ります。kinbot のアイコンから取り込みの状況を確かめられます。</p></div>`;}
   else{
     const u=(ui.upstreams.list||[]).find(x=>x.key===id);
