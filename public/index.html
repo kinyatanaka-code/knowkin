@@ -495,8 +495,8 @@ body:not([data-view="brain"]):not([data-view="layer"]) .mainc .panel{margin-top:
 
 /* ---- しばらくは「記憶する」「連携する」だけにする（2026-12-13 田中さん「基本スマホで見る。記憶すると連携する以外一旦非表示」）
    ほかの画面は消さずに隠すだけ。戻すときは SIMPLE_VIEWS を空にして、このかたまりを消す ---- */
-body.simple .side-main [data-view="share"],body.simple #navtasks,body.simple .side-sub [data-view="account"],body.simple #magnets{display:none!important}
-/* 脳を見るは出す（2026-12-13 田中さん） */
+body.simple .side-main [data-view="share"],body.simple .side-sub [data-view="account"],body.simple #magnets{display:none!important}
+/* 脳を見る（2026-12-13）とタスク（2026-12-14 田中さん「タスク画面も一応だす」）は出す */
 body.simple .side-main{border-bottom:0;padding-bottom:0}
 @media (max-width:860px){
   /* スマホ：上に小さく名前、下に大きな2つのボタン（親指で押せる位置） */
@@ -505,7 +505,8 @@ body.simple .side-main{border-bottom:0;padding-bottom:0}
   body.simple .side-brand{display:none}
   body.simple .side{flex-direction:row;align-items:stretch;gap:8px}
   body.simple .side-main{flex:2;padding-bottom:0}
-  body.simple .side-sub{flex:1;display:flex}
+  body.simple .side-main{flex:2}
+  body.simple .side-sub{flex:2;display:flex;gap:8px}
   body.simple .sidepill,body.simple .side-sub .sidelink{padding:14px 6px;font-size:16px}
   body.simple .side-sub .sidelink{flex:1;border:2px solid var(--line);border-radius:999px;text-align:center;font-weight:700;color:var(--ink);background:transparent}
   body.simple .side-sub .sidelink[aria-current="page"]{border-color:var(--cyan);background:color-mix(in srgb,var(--cyan) 16%,transparent)}
@@ -1420,7 +1421,6 @@ async function addTaskUI(){
 
 // ---- 行動の画面（全画面・白と緑） ----
 function openAct(from){
-  if(SIMPLE_VIEWS.length)return;   // タスクの画面もいまは隠す
   const v=$('actview');if(ui.actOpen){renderActView();return;}
   ui.actOpen=true;renderActView();
   const r=from&&from.getBoundingClientRect();const x=r?r.left+r.width/2:innerWidth/2,y=r?r.top+r.height/2:innerHeight/2;
@@ -1859,7 +1859,7 @@ function renderNav(){
 }
 // 見せる画面（空なら全部）。それ以外の画面に行こうとしたら「記憶する」に戻す
 var SIMPLE_VIEWS=['rec','connect','brain','layer'];
-function render(){if(SIMPLE_VIEWS.length){document.body.classList.add('simple');if(!SIMPLE_VIEWS.includes(ui.view))ui.view='rec';if(ui.actOpen)closeAct();}renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
+function render(){if(SIMPLE_VIEWS.length){document.body.classList.add('simple');if(!SIMPLE_VIEWS.includes(ui.view))ui.view='rec';}renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
 // 脳を見る：脳の下には、見方の案内と最近の記憶だけ
 function renderBrainHome(p){
   const n=(state.units||[]).filter(u=>!isPeri(u)).length;
