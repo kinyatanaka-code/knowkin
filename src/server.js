@@ -203,8 +203,38 @@ api.get('/handoff', wrap(async (req, res) => res.type('text/plain').send(coreTex
 api.get('/account', wrap(async (req, res) => {
   const base = baseUrl(req);
   const key = await getLinkToken(req.uid);
-  res.json({ user: req.user, mcpUrl: `${base}/mcp`, keyUrl: `${base}/mcp/${key}`, voiceUrl: `${base}/api/voice`, key,
+  res.json({ user: req.user, isAdmin: await isKnowkinAdmin(req.user).catch(() => false), mcpUrl: `${base}/mcp`, keyUrl: `${base}/mcp/${key}`, voiceUrl: `${base}/api/voice`, key,
     google: { enabled: googleEnabled, ...(await googleStatus(req.uid)) } });
+}));
+// ---- 管理者：みんなの蓄積（数と動きだけ。中身は返さない）（2026-12-14 田中さん「ちゃんと蓄積されているのかを見たい。中身は見ないで数と動きだけ」） ----
+//   管理者は KNOWKIN_ADMINS（メールをカンマ区切り）。無ければ、いちばん最初に作られたアカウント（このknowkinを立てた人）
+async function isKnowkinAdmin(user) {
+  const list = String(process.env.KNOWKIN_ADMINS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (list.length) return list.includes(String(user.email || '').toLowerCase());
+  const { rows } = await pool.query('SELECT min(id) AS id FROM users');
+  return rows[0] && Number(rows[0].id) === Number(user.id);
+}
+api.get('/admin/usage', wrap(async (req, res) => {
+  if (!(await isKnowkinAdmin(req.user))) return res.status(403).json({ error: '管理者だけが見られます' });
+  const ai = Object.keys(AI_SOURCES);
+  const { rows } = await pool.query(`
+    SELECT u.id, u.name, u.email, u.created_at,
+      (SELECT count(*) FROM memos m WHERE m.user_id = u.id)::int AS memos,
+      (SELECT count(*) FROM memos m WHERE m.user_id = u.id AND m.recorded_at > now() - interval '7 days')::int AS memos7,
+      (SELECT max(m.recorded_at) FROM memos m WHERE m.user_id = u.id) AS last_memo,
+      (SELECT count(*) FROM memos m WHERE m.user_id = u.id AND NOT m.classified)::int AS unclassified,
+      (SELECT count(*) FROM memos m WHERE m.user_id = u.id AND m.source = ANY($1) AND m.recorded_at > now() - interval '7 days')::int AS ai7,
+      (SELECT count(*) FROM units x WHERE x.user_id = u.id)::int AS units,
+      (SELECT count(*) FROM units x WHERE x.user_id = u.id AND x.created_at > now() - interval '7 days')::int AS units7,
+      (SELECT count(*) FROM units x WHERE x.user_id = u.id AND x.type = 'task' AND NOT x.done)::int AS tasks_open,
+      (SELECT count(*) FROM units x WHERE x.user_id = u.id AND x.type = 'task' AND NOT x.done AND x.due < (now() AT TIME ZONE 'Asia/Tokyo')::date)::int AS tasks_overdue,
+      (SELECT count(*) FROM units x WHERE x.user_id = u.id AND x.type = 'task' AND x.done AND x.done_at > now() - interval '7 days')::int AS tasks_done7,
+      (SELECT max(l.at) FROM mcp_log l WHERE l.user_id = u.id) AS last_ai,
+      EXISTS (SELECT 1 FROM cores c WHERE c.user_id = u.id) AS has_core,
+      g.user_id IS NOT NULL AS google, g.last_sync_at AS google_sync, (coalesce(g.last_error, '') <> '') AS google_err
+    FROM users u LEFT JOIN google_links g ON g.user_id = u.id
+    ORDER BY u.id`, [ai]);
+  res.json({ ok: true, users: rows });
 }));
 // ---- GitHubへの書き出し（コネクタが使えないAIに読ませる用） ----
 // まとめたテキスト（Apps ScriptからGoogleドキュメントに書き出してGeminiのスキルに読ませる）。連携キーの Bearer で読める

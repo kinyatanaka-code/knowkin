@@ -1746,8 +1746,33 @@ async function renderConnect(p){
   p.innerHTML=keyBox+TOOLS.map(g=>`<section class="tool-group"><h4>${esc(g.group)}</h4><div class="tool-grid">${g.items.map(t=>`
     <button type="button" class="tool" data-tool="${t.id}" aria-pressed="${ui.tool===t.id}" style="--c:${t.c}" aria-label="${esc(t.name)}（${st[t.id]?'つながっています':st[t.id]===null?'kinbot経由':'未接続'}）">
       <span class="tool-ic${ui.toolIcons[t.id]||t.img?' img':''}">${tIcon(t)}<i class="tool-dot ${st[t.id]?'on':st[t.id]===null?'via':''}"></i></span><span class="tool-name">${esc(t.name)}</span></button>`).join('')}</div></section>`).join('')
-    +`<div id="tooldetail"></div>`;
+    +`<div id="tooldetail"></div>`+(a.isAdmin?`<section class="tool-group"><h4>みんなの蓄積（管理者だけ）</h4><div id="adminUsage" class="hint">読み込んでいます…</div></section>`:'');
   renderToolDetail();
+  if(a.isAdmin)renderAdminUsage();
+}
+// 管理者：人ごとの数と動きだけを出す（中身は見ない）（2026-12-14 田中さん）
+async function renderAdminUsage(){
+  const box=$('adminUsage');if(!box)return;
+  try{
+    const r=await fetch('/api/admin/usage');const d=await r.json();if(!r.ok)throw new Error(d.error||'読めませんでした');
+    const day=(t)=>{if(!t)return 'まだ';const x=Math.floor((Date.now()-new Date(t).getTime())/86400000);return x<=0?'今日':x===1?'昨日':`${x}日前`;};
+    const warn=(c)=>c?' style="color:#ff8fa3;font-weight:700"':'';
+    box.className='';
+    box.innerHTML=`<p class="hint" style="margin:0 0 8px">記憶の中身は見えません。数と、最後に動いた日だけです。</p>`+d.users.map(u=>{
+      const stale=!u.last_memo||(Date.now()-new Date(u.last_memo).getTime())>3*86400000;
+      return `<div class="sheet" style="margin:0 0 8px;padding:12px 14px">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(u.name||u.email)}</b><span class="hint"${warn(stale)}>最後の記録：${day(u.last_memo)}</span></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin-top:8px;font-size:13px">
+          <div>メモ<br><b>${u.memos}</b> <span class="hint">（7日 +${u.memos7}）</span></div>
+          <div>記憶<br><b>${u.units}</b> <span class="hint">（7日 +${u.units7}）</span></div>
+          <div>未整理<br><b${warn(u.unclassified>30)}>${u.unclassified}</b></div>
+          <div>AIとの会話<br><b>${u.ai7}</b> <span class="hint">（7日）</span></div>
+          <div>タスク<br><b>${u.tasks_open}</b> <span class="hint">（済 7日 ${u.tasks_done7}）</span></div>
+          <div>期限切れ<br><b${warn(u.tasks_overdue>0)}>${u.tasks_overdue}</b></div>
+        </div>
+        <div class="hint" style="margin-top:8px">AIの接続：${day(u.last_ai)} ／ Google：${u.google?(u.google_err?'<span style="color:#ff8fa3">エラー</span>':'つながっています（'+day(u.google_sync)+'）'):'つないでいません'} ／ 核：${u.has_core?'あり':'まだ'}</div>
+      </div>`;}).join('');
+  }catch(e){box.textContent=e.message;}
 }
 function renderToolDetail(){
   const box=$('tooldetail');if(!box)return;const id=ui.tool;if(!id){box.innerHTML='';return;}
