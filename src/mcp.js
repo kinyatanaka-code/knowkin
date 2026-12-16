@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { pool } from './db.js';
 import { userName } from './auth.js';
+import { isKnowkinAdmin, adminUsage } from './admin.js';
 import { addQuiz, getGrowth, openQuiz, quizMaterial, quizNeeded, rateQuiz } from './growth.js';
 import { getBriefing } from './briefing.js';
 import { companyDetail, companyKey, findTranscripts, kinbotConfig, listCompanies, searchBiz } from './kinbot-sync.js';
@@ -661,6 +662,28 @@ ${JSON.stringify(c.open)}`);
   }, async ({ goal_id: gid, tasks }) => {
     try { return text(`${await addGoalTasks(uid, gid, tasks)}件のタスクを「提案」として入れました。本人が見直しで確認します。`); }
     catch (e) { return text(`入れられませんでした：${e.message}`); }
+  });
+
+  // 管理者だけ：全アカウントの「数と動き」（中身は見ない）（2026-12-16 田中さん「鶴川さんの knowkin どんな感じ？」）
+  server.registerTool('get_accounts_usage', {
+    title: 'みんなの knowkin の使われ方（管理者だけ）',
+    description: '管理者だけが使える。knowkin の全アカウントの「数と動き」（メモの数・この1週間・未整理・記憶ユニット・タスク・AI から最後に使った日・核があるか・Google 連携）を返す。メモや記憶の中身は返さない。「〇〇さんの knowkin どんな感じ？」「みんな使えてる？」と聞かれたときに呼ぶ。name で人をしぼれる',
+    inputSchema: { name: z.string().max(40).optional().describe('名前かメールの一部（任意）') },
+    annotations: { readOnlyHint: true },
+  }, async ({ name }) => {
+    const me = (await pool.query('SELECT id, email FROM users WHERE id = $1', [uid])).rows[0];
+    if (!(await isKnowkinAdmin(me))) return text('これは管理者だけが使えます。');
+    let rows = await adminUsage();
+    if (name) { const q = String(name).toLowerCase(); rows = rows.filter((r) => `${r.name || ''} ${r.email || ''}`.toLowerCase().includes(q)); }
+    if (!rows.length) return text('当てはまるアカウントがありません。');
+    const d = (v) => (v ? new Date(new Date(v).getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '—');
+    return text(rows.map((r) => [
+      `## ${r.name || r.email}（${r.email}）　作成 ${d(r.created_at).slice(0, 10)}`,
+      `メモ ${r.memos}件（この1週間 +${r.memos7}・うち AI との会話 ${r.ai7}）／最後のメモ ${d(r.last_memo)}／未整理 ${r.unclassified}`,
+      `記憶ユニット ${r.units}（この1週間 +${r.units7}）／核 ${r.has_core ? 'あり' : 'まだ'}`,
+      `タスク：開いている ${r.tasks_open}（期限切れ ${r.tasks_overdue}）・この1週間に終えた ${r.tasks_done7}`,
+      `AI から最後に使った ${d(r.last_ai)}／Google 連携 ${r.google ? `あり（最後の同期 ${d(r.google_sync)}${r.google_err ? '・エラーあり' : ''}）` : 'なし'}`,
+    ].join('\n')).join('\n\n'));
   });
 
   server.registerTool('get_growth', {
