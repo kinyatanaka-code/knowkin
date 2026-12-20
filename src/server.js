@@ -14,6 +14,7 @@ import { buildExportTables } from './sheet-export.js';
 import { buildMeetingDocs, buildProposalLibrary, buildReport, buildSfOpenDeals } from './report-export.js';
 import { skillMain, skillRules } from './skill-export.js';
 import { saveSkill, skillForScreen, skillsForScreen } from './skills.js';
+import { grantShare, myShares, revokeShare, setHiddenGenres, sharedBrain } from './brain-share.js';
 import { ORGANIZE_MARK, organizeApply, organizeBatch } from './organize.js';
 import { CHAT_TOOLS, applyCalls, applyJob, jobPrompt, nextJob, nowDoc, takeJobRequest } from './gemini-jobs.js';
 import { BUILD_TAG } from './build.js';
@@ -404,6 +405,16 @@ api.get('/photos/:id', wrap(async (req, res) => {
   res.set({ 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=86400' }).send(Buffer.from(p.data));
 }));
 api.get('/growth', wrap(async (req, res) => res.json(await getGrowth(req.uid))));
+// 脳を見せる（本人が選んだ相手にだけ、仕事の分とAIとの会話を見せる）（2026-12-20 田中さん「鶴川さんの脳も見れるようにしたい」）
+api.get('/brain-shares', wrap(async (req, res) => res.json(await myShares(req.uid))));
+api.post('/brain-shares', wrap(async (req, res) => { const r = await grantShare(req.uid, (req.body || {}).email); res.status(r.ok ? 200 : 400).json(r.ok ? r : { error: r.message }); }));
+api.delete('/brain-shares/:viewer', wrap(async (req, res) => res.json(await revokeShare(req.uid, req.params.viewer))));
+api.post('/brain-shares/:viewer/hidden', wrap(async (req, res) => res.json(await setHiddenGenres(req.uid, req.params.viewer, (req.body || {}).genres))));
+api.get('/shared-brain/:owner', wrap(async (req, res) => {
+  const d = await sharedBrain(req.uid, req.params.owner, { q: req.query.q || '', genre: req.query.genre || '' });
+  if (!d) return res.status(404).json({ error: 'この人の脳は見られません。見せる設定がはずされた可能性があります。' });
+  res.json(d);
+}));
 // スキル（本人がAIに教えた手順・決まり）を画面でも見る・直す（2026-12-20 田中さん「knowkinの画面でも見れるように」）
 //   会社のみんなのスキルは、会社のメールアドレスの人だけに見せる（コネクタと同じ決まり）
 const skillTeam = async (uid) => (await companyAccess(uid).catch(() => ({ allowed: false }))).allowed;

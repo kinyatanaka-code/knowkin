@@ -314,3 +314,15 @@ CREATE TABLE IF NOT EXISTS skill_versions (
   edited_by   INTEGER,
   at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 脳を見せる相手（2026-12-20 田中さん「鶴川さんの脳も見れるようにしたい」）
+--   見せる本人（owner）が自分で相手を選んだときだけ、相手（viewer）が読める。見せるのは仕事の分とAIとの会話だけ
+--   （プライベートのタスク・目的と、本人が外した引き出しは見せない）。最後に見た日を残して、本人にも見えるようにする
+CREATE TABLE IF NOT EXISTS brain_shares (
+  owner_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  viewer_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  hidden_genres  TEXT[] NOT NULL DEFAULT '{}',
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_viewed_at TIMESTAMPTZ,
+  PRIMARY KEY (owner_id, viewer_id)
+);

@@ -558,6 +558,7 @@ body.simple .side-main{border-bottom:0;padding-bottom:0}
       <nav class="side-sub">
         <button type="button" class="sidelink" data-view="brain">脳を見る</button>
         <button type="button" class="sidelink" data-view="skills">スキル</button>
+        <button type="button" class="sidelink" data-view="peers">脳の共有</button>
         <button type="button" class="sidelink" id="navtasks">タスク</button>
         <button type="button" class="sidelink" data-view="account">設定</button>
       </nav>
@@ -1877,17 +1878,17 @@ async function renderGrowth(p){
   ${g.hints.length?`<h4>次に伸ばすには</h4><ul class="gr-hints">${g.hints.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
   ${g.quiz_recent.length?`<details><summary>最近のテストの結果</summary><ul class="list">${g.quiz_recent.map(q=>`<li class="item"><div class="body"><div class="type" style="color:${q.rating==='great'?'#6FCF97':q.rating==='ok'?'#DDB262':'#FF7A9A'}">${q.rating==='great'?'◎ そのとおり':q.rating==='ok'?'○ だいたい':'△ 違う'}</div><p class="content">${esc(q.question)}</p><p class="quote">予想：${esc(q.prediction)}</p>${q.correction?`<p class="quote">あなたの答え：${esc(q.correction)}</p>`:''}</div></li>`).join('')}</ul></details>`:''}`;
 }
-const PANELS={rec:renderRec,layer:renderLayer,review:renderReview,core:renderCore,account:renderAccount,connect:renderAccount,share:renderShare,brain:renderBrainHome,goals:renderGoals,goal:renderGoal,growth:renderGrowth,ask:renderAsk,skills:renderSkills};
-const PAGE_TITLE={rec:'記憶する',connect:'連携する',share:'共有する',brain:'脳を見る',layer:'脳を見る',account:'設定',review:'見直し',core:'核',goals:'目的',goal:'目的',growth:'脳の成長',ask:'相談',skills:'スキル'};
+const PANELS={rec:renderRec,layer:renderLayer,review:renderReview,core:renderCore,account:renderAccount,connect:renderAccount,share:renderShare,brain:renderBrainHome,goals:renderGoals,goal:renderGoal,growth:renderGrowth,ask:renderAsk,skills:renderSkills,peers:renderPeers,peer:renderPeer};
+const PAGE_TITLE={rec:'記憶する',connect:'連携する',share:'共有する',brain:'脳を見る',layer:'脳を見る',account:'設定',review:'見直し',core:'核',goals:'目的',goal:'目的',growth:'脳の成長',ask:'相談',skills:'スキル',peers:'脳の共有',peer:'脳の共有'};
 function renderNav(){
-  for(const b of document.querySelectorAll('.side [data-view]'))b.setAttribute('aria-current',(b.dataset.view===ui.view||(b.dataset.view==='brain'&&ui.view==='layer'))?'page':'false');
+  for(const b of document.querySelectorAll('.side [data-view]'))b.setAttribute('aria-current',(b.dataset.view===ui.view||(b.dataset.view==='brain'&&ui.view==='layer')||(b.dataset.view==='peers'&&ui.view==='peer'))?'page':'false');
   const t=$('navtasks');if(t)t.setAttribute('aria-current',ui.actOpen?'page':'false');
   $('pagetitle').textContent=PAGE_TITLE[ui.view]||'knowkin';
   $('space').hidden=!(ui.view==='brain'||ui.view==='layer');
   document.body.dataset.view=ui.view;
 }
 // 見せる画面（空なら全部）。それ以外の画面に行こうとしたら「記憶する」に戻す
-var SIMPLE_VIEWS=['rec','connect','brain','layer','review','core','goals','goal','growth','skills'];
+var SIMPLE_VIEWS=['rec','connect','brain','layer','review','core','goals','goal','growth','skills','peers','peer'];
 function render(){if(SIMPLE_VIEWS.length){document.body.classList.add('simple');if(!SIMPLE_VIEWS.includes(ui.view))ui.view='rec';}renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
 // 脳を見る：脳の下には、見方の案内と最近の記憶だけ
 function renderBrainHome(p){
@@ -1939,6 +1940,48 @@ function renderSkillEdit(p){
     ${team&&(s.mine||!s.shared)?`<label class="sk-share"><input type="checkbox" id="sk-shared" ${s.shared?'checked':''}><span>会社のみんなに共有する（会社のメールアドレスの人みんなのAIが読みます）</span></label>`:''}
     <div class="actions" style="justify-content:flex-start"><button class="primary" type="button" id="sksave">保存する</button><button class="ghost" type="button" data-skcancel>やめる</button></div></div>`;
 }
+// 脳の共有：自分の脳を見せる相手を選ぶ／見せてもらっている人の脳を読む（2026-12-20）
+//   見せるかどうかは、いつも見せる本人が決める。見せるのは仕事の分とAIとの会話だけ（プライベートのタスク・目的と、外した引き出しは見せない）
+async function renderPeers(p){
+  if(!ui.peers){p.innerHTML=`<p class="lead">読み込んでいます…</p>`;
+    try{ui.peers=await api('/api/brain-shares');}catch(e){if(e.message!=='unauthorized')p.innerHTML=`<p class="status err">${esc(e.message)}</p>`;return;}
+    if(ui.view!=='peers')return;}
+  const d=ui.peers;
+  if(!d.team){p.innerHTML=`<p class="lead">脳の共有は、会社のメールアドレスで登録した人どうしで使えます。</p>`;return;}
+  const hideBox=g=>{const open=ui.peerHide===g.id;return open?`<div class="sheet" style="margin-top:8px"><p class="hint" style="margin:0 0 8px">チェックを外した引き出しは、${esc(g.name||g.email)}さんには見えません。</p>
+    <ul class="spaces">${d.genres.map(x=>`<li><label><input type="checkbox" data-phg="${esc(x.genre)}" ${g.hidden_genres.includes(x.genre)?'':'checked'}><span>${esc(x.genre)}</span><small>${x.n}件${x.life?`・プライベート${x.life}`:''}</small></label></li>`).join('')}</ul>
+    <div class="actions" style="justify-content:flex-start;margin-top:8px"><button class="primary" type="button" data-phsave="${g.id}">保存する</button><button class="ghost" type="button" data-phclose>閉じる</button></div></div>`:'';};
+  p.innerHTML=`<p class="lead">自分の脳を見せる相手を選んだり、見せてもらっている人の脳を読んだりできます。見せるのは「仕事の分」と「AIとの会話」だけです。プライベートのタスク・目的と、外した引き出しは見えません。</p>
+  <h4>見せてもらっている脳（${d.received.length}）</h4>
+  ${d.received.length?`<ul class="list">${d.received.map(r=>`<li class="item"><div class="body"><p class="content"><button type="button" class="linkish" data-peer="${r.id}">${esc(r.name||r.email)}さんの脳</button></p><div class="meta"><span>${esc(r.email)}</span><span>${esc(r.since)}から</span></div></div></li>`).join('')}</ul>`:'<p class="hint">まだありません。相手が自分のknowkinで、あなたのメールアドレスを「見せる相手」に入れると、ここに出ます。</p>'}
+  <h4>自分の脳を見せている相手（${d.given.length}）</h4>
+  ${d.given.length?`<ul class="list">${d.given.map(g=>`<li class="item"><div class="body"><p class="content">${esc(g.name||g.email)}</p>
+    <div class="meta"><span>${esc(g.email)}</span><span>${esc(g.since)}から</span><span>最後に見られた日 ${g.last_viewed?esc(g.last_viewed):'まだ'}</span>${g.hidden_genres.length?`<span>外している引き出し ${g.hidden_genres.length}個</span>`:''}</div>
+    <div class="row-actions"><button type="button" data-phopen="${g.id}">見せない引き出しを選ぶ</button><button type="button" class="${ui.armed==='prv'+g.id?'on':''}" data-prevoke="${g.id}">${ui.armed==='prv'+g.id?'もう一度押すとやめます':'見せるのをやめる'}</button></div>${hideBox(g)}</div></li>`).join('')}</ul>`:'<p class="hint">だれにも見せていません。</p>'}
+  <div class="sheet" style="margin-top:10px"><h4 style="margin-top:0">見せる相手を足す</h4>
+    <p class="hint" style="margin:0 0 8px">相手のknowkinに登録しているメールアドレス（会社のアドレス）を入れてください。足すと、相手はすぐあなたの脳の仕事の分とAIとの会話を読めるようになります。</p>
+    <div class="copyrow"><input id="peer-email" type="email" placeholder="name@neo-career.co.jp" aria-label="見せる相手のメールアドレス"><button class="primary" type="button" id="peeradd">見せる</button></div></div>`;
+}
+async function renderPeer(p){
+  const id=ui.peerOwner;const key=id+'|'+(ui.peerQ||'')+'|'+(ui.peerGenre||'');
+  if(!ui.peerData||ui.peerKey!==key){p.innerHTML=`<button class="back" type="button" data-view="peers">← 脳の共有</button><p class="lead">読み込んでいます…</p>`;
+    try{const qs=new URLSearchParams({q:ui.peerQ||'',genre:ui.peerGenre||''});ui.peerData=await api(`/api/shared-brain/${id}?${qs}`);ui.peerKey=key;}
+    catch(e){p.innerHTML=`<button class="back" type="button" data-view="peers">← 脳の共有</button><p class="status err">${esc(e.message)}</p>`;return;}
+    if(ui.view!=='peer')return;}
+  const d=ui.peerData,c=d.core,tab=ui.peerTab||'core';
+  const sec=(t,arr)=>arr&&arr.length?`<h4>${t}</h4><ul>${arr.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
+  const tabs=[['core','核'],['tasks',`仕事のタスク（${d.tasks.length}）`],['units','記憶'],['ai',`AIとの会話（${d.ai.length}）`]];
+  let body='';
+  if(tab==='core')body=c?`<div class="sheet core"><p class="core-summary">${esc(c.summary||'')}</p>${sec('大事にしていること',c.values)}${sec('判断のしかた',c.decision_rules)}${sec('繰り返し学んでいること',c.lessons)}${sec('まだ答えが出ていないこと',c.open_questions)}<div class="meta" style="margin-top:12px"><span>最終更新 ${esc(String(c.updatedAt||'').slice(0,10))}</span></div></div>`:'<p class="hint">核はまだできていません。</p>';
+  if(tab==='tasks')body=d.tasks.length?`<ul class="list">${d.tasks.map(u=>`<li class="item"><div class="body"><div class="type">${esc((TYPES[u.type]||{}).label||u.type)}${u.genre?`・${esc(u.genre)}`:''}</div><p class="content">${esc(u.content)}</p><div class="meta">${u.due?`<span>期限 ${esc(u.due)}</span>`:''}${(u.people||[]).length?`<span>${esc(u.people.join('、'))}</span>`:''}<span>${esc(u.at)}</span></div></div></li>`).join('')}</ul>`:'<p class="hint">いま見せてもらえる仕事のタスクはありません。</p>';
+  if(tab==='units')body=`<div class="copyrow" style="margin-bottom:8px"><input id="peer-q" value="${esc(ui.peerQ||'')}" placeholder="ことば・人・会社名で探す" aria-label="記憶を探す"><button class="ghost" type="button" id="peerq">探す</button></div>
+    <div class="row-actions" style="flex-wrap:wrap;margin-bottom:6px"><button type="button" class="chip${!ui.peerGenre?' on':''}" data-pgenre="">すべて</button>${d.genres.map(g=>`<button type="button" class="chip${ui.peerGenre===g.genre?' on':''}" data-pgenre="${esc(g.genre)}">${esc(g.genre)} ${g.n}</button>`).join('')}</div>
+    ${d.units.length?`<ul class="list">${d.units.map(u=>`<li class="item"><div class="body"><div class="type">${esc((TYPES[u.type]||{}).label||u.type)}${u.genre?`・${esc(u.genre)}`:''}${u.realm==='company'&&u.company?`・企業情報：${esc(u.company)}`:u.realm==='nc'?'・全社ナレッジ':''}</div><p class="content">${esc(u.content)}</p>${u.quote?`<p class="quote">「${esc(u.quote)}」</p>`:''}${u.reason?`<p class="quote">理由：${esc(u.reason)}</p>`:''}<div class="meta">${(u.people||[]).length?`<span>${esc(u.people.join('、'))}</span>`:''}<span>${esc(u.at)}</span>${u.count>1?`<span>${u.count}回</span>`:''}</div></div></li>`).join('')}</ul><p class="hint">新しい順に300件まで出しています。</p>`:'<p class="hint">見つかりませんでした。</p>'}`;
+  if(tab==='ai')body=d.ai.length?`<ul class="list">${d.ai.map(m=>`<li class="item"><div class="body"><div class="type">${esc(d.ai_names[m.source]||m.source)}</div><p class="content" style="white-space:pre-wrap">${esc(m.text)}${m.chars>4000?'…':''}</p><div class="meta"><span>${esc(m.at)}</span></div></div></li>`).join('')}</ul>`:'<p class="hint">AIとの会話の記録はまだありません。</p>';
+  p.innerHTML=`<button class="back" type="button" data-view="peers">← 脳の共有</button>
+  <h3 style="margin:4px 0 6px">${esc(d.owner.name)}さんの脳</h3><p class="hint" style="margin:0 0 10px">${esc(d.owner.name)}さんが見せてくれている、仕事の分とAIとの会話です。読むだけで、直すことはできません。</p>
+  <div class="row-actions" style="margin-bottom:10px">${tabs.map(([k,l])=>`<button type="button" class="chip${tab===k?' on':''}" data-ptab="${k}">${l}</button>`).join('')}</div>${body}`;
+}
 // 共有する：コネクタが使えないAI（会社のGeminiなど）に、knowkinの中身を渡す
 async function renderShare(p){
   p.innerHTML=`<p class="lead">コネクタが使えないAI（会社のGeminiなど）にも、knowkinの中身を読ませます。</p><div class="sheet" id="sharegh"><h4 style="margin-top:0">GitHubに書き出す</h4><p class="hint">確かめています…</p></div>
@@ -1963,6 +2006,18 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('button,input[type=checkbox]');if(!t)return;
   try{
     if(t.dataset.auth){setAuthMode(t.dataset.auth);return;}
+    if(t.dataset.peer){ui.view='peer';ui.peerOwner=Number(t.dataset.peer);ui.peerData=null;ui.peerTab='core';ui.peerQ='';ui.peerGenre='';render();$('panel').scrollIntoView({block:'start'});return;}
+    if(t.dataset.ptab){ui.peerTab=t.dataset.ptab;render();return;}
+    if(t.dataset.pgenre!==undefined){ui.peerGenre=t.dataset.pgenre;render();return;}
+    if(t.id==='peerq'){ui.peerQ=$('peer-q').value.trim();render();return;}
+    if(t.id==='peeradd'){const em=$('peer-email').value.trim();if(!em){setStatus('見せる相手のメールアドレスを入れてください。',true);return;}
+      const r=await api('/api/brain-shares',{method:'POST',body:JSON.stringify({email:em})});ui.peers=null;setStatus(r.message);render();return;}
+    if(t.dataset.prevoke){const k='prv'+t.dataset.prevoke;if(ui.armed!==k){ui.armed=k;render();return;}ui.armed=null;
+      const r=await api('/api/brain-shares/'+t.dataset.prevoke,{method:'DELETE'});ui.peers=null;setStatus(r.message);render();return;}
+    if(t.dataset.phopen){ui.peerHide=Number(t.dataset.phopen);render();return;}
+    if(t.dataset.phclose!==undefined){ui.peerHide=null;render();return;}
+    if(t.dataset.phsave){const hidden=[...document.querySelectorAll('[data-phg]')].filter(x=>!x.checked).map(x=>x.dataset.phg);
+      const r=await api(`/api/brain-shares/${t.dataset.phsave}/hidden`,{method:'POST',body:JSON.stringify({genres:hidden})});ui.peers=null;ui.peerHide=null;setStatus(r.message);render();return;}
     if(t.dataset.skopen){ui.skillOpen=t.dataset.skopen;ui.skillEdit=null;ui.armed=null;render();$('panel').scrollIntoView({block:'start'});return;}
     if(t.dataset.skback!==undefined){ui.skillOpen=null;ui.skillDetail=null;ui.armed=null;render();return;}
     if(t.id==='sknew'){ui.skillEdit='new';render();return;}
@@ -2043,7 +2098,7 @@ document.addEventListener('click',async e=>{
       if((recorder&&recorder.state==='recording')||live){setStatus('録音中です。止めてから切り替えてください。',true);return;}
       if(prog){setStatus('アップロードの処理中です。終わるまでこのままお待ちください。',true);return;}
       if(t.dataset.node){if(ui.layer!==t.dataset.node){ui.q='';ui.drawer=null;ui.aiOpen=null;ui.coOpen=null;ui.companies=null;}if(t.dataset.aif)ui.aiFilter=t.dataset.aif;ui.view='layer';ui.layer=t.dataset.node;}else ui.view=t.dataset.view;
-      ui.armed=null;if(ui.view!=='rec')ui.result=null;if(ui.view==='growth')ui.growth=null;if(ui.view==='skills'){ui.skills=null;ui.skillOpen=null;ui.skillEdit=null;ui.skillDetail=null;}setStatus('');render();
+      ui.armed=null;if(ui.view!=='rec')ui.result=null;if(ui.view==='growth')ui.growth=null;if(ui.view==='skills'){ui.skills=null;ui.skillOpen=null;ui.skillEdit=null;ui.skillDetail=null;}if(ui.view==='peers'){ui.peers=null;ui.peerHide=null;}setStatus('');render();
       if(window.innerWidth<700)$('panel').scrollIntoView({behavior:'smooth',block:'start'});return;}
     if(t.id==='recbtn'){if(state.canSummarizeAudio||state.canTranscribe)toggleRecord();else toggleLive();return;}
     if(t.id==='vsave'){saveVoiceText();return;}
