@@ -4,7 +4,7 @@
 import { pool } from './db.js';
 import { skillRuleParts } from './skill-export.js';
 
-const MAX_BODY = 30000;
+const MAX_BODY = 60000;
 
 // 最初から入っている決まり（gemini-skill/rules の get_writing_rules）も、スキルの一覧に同じように並べる
 async function builtins() {
@@ -129,7 +129,7 @@ export async function skillsExportText(uid) {
   let out = '', cut = 0;
   for (const r of rows) {
     const block = `### ${r.name}（id ${r.id}・${r.shared ? `会社のみんな・${r.author || '不明'}` : '自分だけ'}）\n${r.when_to_use ? `いつ使うか：${r.when_to_use}\n` : ''}${r.body}\n\n`;
-    if (out.length + block.length > 60000) { cut++; continue; }
+    if (out.length + block.length > 120000) { cut++; continue; }
     out += block;
   }
   return out + (cut ? `（長いので ${cut} 件は省きました）` : '');

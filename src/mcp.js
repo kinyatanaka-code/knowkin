@@ -340,7 +340,7 @@ export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who 
       id: z.number().int().optional().describe('直すスキルの id（新しく作るときは入れない）'),
       name: z.string().max(100).optional(),
       when_to_use: z.string().max(400).optional().describe('どんな作業のときに使うか'),
-      body: z.string().max(30000).optional().describe('手順・決まり・完成例の全文'),
+      body: z.string().max(60000).optional().describe('手順・決まり・完成例の全文'),
       shared: z.boolean().optional().describe('会社のみんなに共有するか'),
       archive: z.boolean().optional().describe('しまう（一覧から外す）'),
     },
@@ -431,6 +431,15 @@ export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who 
         const r = await saveWork(uid, { ...JSON.parse(wk[1]), content: wk[2], ai: ai || 'claude' });
         return text(`作ったものとして${r.unchanged ? '（前と同じなので変えずに）' : r.updated ? `続きを保存しました（版${r.version}）` : '保存しました'}。ref：${r.ref}`);
       } catch (e) { return { ...text(`作ったものを保存できませんでした：${e.message}`), isError: true }; }
+    }
+    // スキル（save_skill が見えない古い道具の一覧の AI のため、add_memo でも受け付ける）。記憶ではなく「スキル」に入れる
+    //   1行目：knowkin-skill:{"name":…,"when_to_use":…,"shared":true,"id":…}　2行目から：手順・決まりの全文
+    const sk = /^knowkin-skill:(\{.*\})\r?\n([\s\S]+)$/.exec(String(t));
+    if (sk) {
+      try {
+        const r = await saveSkill(uid, { ...JSON.parse(sk[1]), body: sk[2], team });
+        return r.ok ? text(r.message) : { ...text(r.message), isError: true };
+      } catch (e) { return { ...text(`スキルを保存できませんでした：${e.message}`), isError: true }; }
     }
     // 業務ツールやポータルからの取り込みでなければ、AIとの会話（AI履歴）として、つないでいるAIの名前で残す
     const src = source && (BIZ_SOURCES.includes(source) || source === 'portal') ? source : (ai || source || 'claude');
