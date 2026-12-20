@@ -497,7 +497,7 @@ async function serveMcp(uid, req, res, ai = '', client = '') {
   //（2026-12-09 田中さん「鶴川さんにはknowkinを登録してもらう。ネオキャリアの人間のため」。前は持ち主だけ）
   const acc = await companyAccess(uid);
   const upstream = acc.allowed ? await upstreamTools().catch(() => []) : [];
-  const server = buildMcpServer(uid, { ai, upstream, bizUid: acc.allowed ? acc.ownerId : uid, who: await userName(uid) });
+  const server = buildMcpServer(uid, { ai, upstream, bizUid: acc.allowed ? acc.ownerId : uid, who: await userName(uid), team: acc.allowed });
   // 結果は1回のJSONで返す（ストリームで返すと、AIによっては受け取れずに待ち続けるため）
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => { transport.close(); server.close(); });

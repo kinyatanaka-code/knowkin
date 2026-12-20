@@ -11,6 +11,7 @@ import { countUnclassified, requestCore, upkeepNeeds } from './brain.js';
 import { quizNeeded } from './growth.js';
 import { pendingTaskRequests } from './goals.js';
 import { buildMcpServer } from './mcp.js';
+import { companyAccess } from './auth.js';
 
 export const JOB_MARK = '【knowkin整理】';
 
@@ -25,11 +26,14 @@ const JOBS = {
   核: { read: [['get_core_material', {}]], write: ['save_core'] },
 };
 // チャットで本人に頼まれたときに、Gemini の答えから動かしてよい道具（消す道具は入れない）
-export const CHAT_TOOLS = ['update_task', 'propose_goal', 'update_goal_position', 'add_goal_tasks', 'request_job', 'save_work'];
+// save_skill：Gemini で教えた手順も、Claude などほかの AI から読めるスキルにためる（2026-12-20）
+export const CHAT_TOOLS = ['update_task', 'propose_goal', 'update_goal_position', 'add_goal_tasks', 'request_job', 'save_work', 'save_skill'];
 
-function tools(uid) {
+async function tools(uid) {
   // ai に claude 以外を入れて、Claude 以外の AI 向けの小さい結果にする（Gemini の入力欄に入る大きさ）
-  return buildMcpServer(uid, { ai: 'gemini' })._registeredTools;
+  // team：会社の人なら、Gemini からも会社のみんなのスキルを保存できるようにする
+  const acc = await companyAccess(uid).catch(() => ({ allowed: false }));
+  return buildMcpServer(uid, { ai: 'gemini', team: acc.allowed })._registeredTools;
 }
 async function callTool(reg, name, args) {
   const t = reg[name];
@@ -61,7 +65,7 @@ export async function nextJob(uid, skip = []) {
 export async function jobPrompt(uid, job) {
   const def = JOBS[job];
   if (!def) throw new Error(`知らない手入れです：${job}`);
-  const reg = tools(uid);
+  const reg = await tools(uid);
   let material = '';
   if (job === '目的のタスク') {
     const g = (await pendingTaskRequests(uid))[0];
@@ -107,7 +111,7 @@ export async function applyCalls(uid, answer, allowed) {
   let data = null, t = m[0];
   for (let i = 0; i < 30 && !data; i++) { try { data = JSON.parse(t); } catch { const k = t.lastIndexOf('}', t.length - 2); if (k < 0) break; t = t.slice(0, k + 1); } }
   if (!data || !Array.isArray(data.knowkin_calls)) throw new Error('knowkin_calls の JSON を読めませんでした');
-  const reg = tools(uid);
+  const reg = await tools(uid);
   const ok = new Set(allowed);
   const results = [];
   for (const c of data.knowkin_calls.slice(0, 60)) {
@@ -150,7 +154,7 @@ export async function takeJobRequest(uid) {
 
 /** 「今日・目的・タスク・成長」のドキュメント（Gemini で「タスク」「目的」「成長」と聞かれたときに読む）。Claude と同じ道具の結果を並べる */
 export async function nowDoc(uid) {
-  const reg = tools(uid);
+  const reg = await tools(uid);
   const part = async (h, name) => { try { return `# ${h}\n\n${await callTool(reg, name, {})}`; } catch (e) { return `# ${h}\n\n読めませんでした：${e.message}`; } };
   return [await part('今日の状況（ブリーフィング）', 'get_briefing'), await part('目的と現在地（id 付き）', 'get_goals'),
     await part('未完了のタスク（id 付き）', 'get_current_tasks'), await part('脳の成長（量・深さ・広さ・再現度と次に伸ばすヒント）', 'get_growth')].join('\n\n');

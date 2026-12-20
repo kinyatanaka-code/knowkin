@@ -8,6 +8,7 @@ import { getBriefing } from './briefing.js';
 import { kinbotConfig } from './kinbot-sync.js';
 import { callUpstream } from './upstream.js';
 import { firstUser } from './auth.js';
+import { skillsExportText } from './skills.js';
 
 // 連携先（kincall・kinbot・kinXs）から、その時点の数字を読んで Markdown にする（コネクタが使えない会社のGeminiに読ませるため）
 const monthStart = () => { const d = new Date(Date.now() + 9 * 3600000); return `${d.toISOString().slice(0, 7)}-01`; };
@@ -223,5 +224,6 @@ export async function buildExportText(uid) {
     + part('未完了のタスク', f['tasks.md'])
     + part('直近30日の記録', f['recent.md'])
     + part('企業情報', f['company.md'])
-    + part('ネオキャリアナレッジ', f['knowledge.md']) + '\n';
+    + part('ネオキャリアナレッジ', f['knowledge.md'])
+    + part('スキル（本人が教えた手順・決まり。作業が当てはまるときはこの手順で進める）', await skillsExportText(uid)) + '\n';
 }

@@ -287,3 +287,30 @@ CREATE TABLE IF NOT EXISTS biz_transcripts (
 );
 CREATE INDEX IF NOT EXISTS biz_transcripts_co_idx ON biz_transcripts(user_id, company_key, at DESC);
 CREATE INDEX IF NOT EXISTS biz_transcripts_bot_idx ON biz_transcripts(user_id, bot_id);
+
+-- スキル（仕事中に本人がAIに教えた手順・決まり）。どのAIからも読めるようにknowkinにためる（2026-12-20 田中さん）
+--   shared=true は会社のメールアドレスの人みんなのAIが読む。会社の人ならだれでも書き換えられるので、書き換える前の中身を skill_versions に残す
+CREATE TABLE IF NOT EXISTS skills (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  when_to_use TEXT NOT NULL DEFAULT '',
+  body        TEXT NOT NULL,
+  shared      BOOLEAN NOT NULL DEFAULT false,
+  archived    BOOLEAN NOT NULL DEFAULT false,
+  updated_by  INTEGER,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS skills_user_idx ON skills(user_id) WHERE NOT archived;
+CREATE INDEX IF NOT EXISTS skills_shared_idx ON skills(shared) WHERE NOT archived;
+CREATE TABLE IF NOT EXISTS skill_versions (
+  id          SERIAL PRIMARY KEY,
+  skill_id    INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  when_to_use TEXT NOT NULL DEFAULT '',
+  body        TEXT NOT NULL,
+  shared      BOOLEAN NOT NULL DEFAULT false,
+  edited_by   INTEGER,
+  at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);

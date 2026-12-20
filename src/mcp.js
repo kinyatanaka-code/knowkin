@@ -8,6 +8,7 @@ import { getBriefing } from './briefing.js';
 import { companyDetail, companyKey, findTranscripts, kinbotConfig, listCompanies, searchBiz } from './kinbot-sync.js';
 import { buildMeetingDocs, buildProposalLibrary, buildReport, buildSfOpenDeals } from './report-export.js';
 import { skillMain, skillRuleParts } from './skill-export.js';
+import { getSkill, listSkills, saveSkill, skillHistory } from './skills.js';
 import { callUpstream, zodShape } from './upstream.js';
 import { addGoalTasks, getGoals, goalContext, goalsText, linkUnits, pendingTaskRequests, proposeGoal, renameMilestone, setGoalNote, updateGoal, addMilestones } from './goals.js';
 import {
@@ -93,12 +94,15 @@ const serverInstructions = (who) => `knowkin は${who}の「第二の脳」で�
 - 提案資料は get_proposal_library（これまでの資料から数えたベース）と get_meeting_notes を材料に作る。見た目（色・字体・文字の大きさ・置き方・箱）は get_deck_design で、これまでの資料に合わせる
 - Salesforce の更新漏れ探し・まだ閉じていない商談の一覧は get_sf_open_deals
 - 分析・提案資料・お礼メール・事例集を作る前と、検収書・納品メール・起票のやり方を聞かれたときは、get_writing_rules で決まりと完成例を読み、その形で進める
+- 会話の最初（get_briefing のあと）に list_skills でスキルの一覧を見る。作業がどれかのスキルに当てはまるときは、始める前に get_skill で中身を読み、その手順どおりに進める
+- 本人が「これからは〜して」「次から〜で」「この手順をスキルにして」など、くり返し使う手順や決まりを教えたら、save_skill で保存する。会社のほかの人の仕事にも役立つ手順なら shared を true にする（本人が自分だけと言ったときは false）。前からあるスキルを直すときは、同じ id で保存する
 - 本人に頼まれて作ったもの（提案資料・スライド・ドキュメント・メール・分析・表など）は、できあがったら save_work で全文を knowkin に渡す（Gemini でも続きを作れるように）。直したら同じ ref で保存し直す
 - 「前に作った〇〇の続き」は list_works で探し、get_work で全文を読んでから続ける
 - 記録にないことを事実のように言わない。1回に聞くのは1つだけ。返事は短く`;
 
 // bizUid：商談の記録・提案資料の見た目を読む先（会社のデータを使える人は持ち主のアカウント。それ以外は自分＝空のまま）
-export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who = '本人' } = {}) {
+// team：会社のメールアドレスの人（会社のみんなのスキルを読み書きできる）
+export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who = '本人', team = false } = {}) {
   const server = new McpServer({ name: 'knowkin', version: '1.0.0' }, { instructions: serverInstructions(who) });
 
   // 連携先（kinbot・kincall・kinXs）の読み取りの道具を、名前の頭に連携先を付けてそのまま出す
@@ -312,6 +316,44 @@ export function buildMcpServer(uid, { ai = '', upstream = [], bizUid = uid, who 
     const parts = await skillRuleParts();
     return text(capText(parts.filter((p) => p.title.startsWith(topic)).map((p) => p.text).join('\n\n') || '見つかりませんでした。', '残りは完成例です'));
   });
+
+  // スキル：仕事中に本人が教えた手順・決まり。どのAIからも同じものを読んで動けるように（2026-12-20 田中さん）
+  server.registerTool('list_skills', {
+    title: 'スキルの一覧',
+    description: '本人が仕事中にAIに教えた手順・決まり（スキル）の一覧。自分のスキル、会社のみんなのスキル（会社のメールアドレスの人だけ）、最初から入っている決まりを並べて返す。会話の最初と、作業を始める前に呼び、当てはまるものがあれば get_skill で中身を読む。',
+    annotations: { readOnlyHint: true },
+  }, async () => text(await listSkills(uid, { team })));
+
+  server.registerTool('get_skill', {
+    title: 'スキルの中身',
+    description: 'スキルの手順・決まりの全文を返す。id は list_skills に出る番号（最初から入っている決まりは「rule:番号」）。name で名前の一部から探してもよい。作業を始める前に読み、その手順どおりに進める。',
+    inputSchema: { id: z.string().optional().describe('スキルの id（例：12、rule:3）'), name: z.string().optional().describe('名前の一部') },
+    annotations: { readOnlyHint: true },
+  }, async ({ id, name }) => text(capText(await getSkill(uid, { id, name, team }), '')));
+
+  server.registerTool('save_skill', {
+    title: 'スキルを保存する',
+    description: '本人が「これからは〜して」「この手順をスキルにして」など、くり返し使う手順や決まりを教えたときに保存する。どのAIからも読めるようになる。'
+      + 'name は短い名前、when_to_use は「どんな作業のときに使うか」、body は手順・決まり・完成例をそのまま使える形で書く（本人が言った言葉・決まりを落とさない。推測で付け足さない）。'
+      + 'shared=true にすると会社のみんなのAIがすぐ読む（会社のメールアドレスの人だけ）。前からあるスキルを直すときは id を入れる（書き換える前の中身は残る）。archive=true でしまう。',
+    inputSchema: {
+      id: z.number().int().optional().describe('直すスキルの id（新しく作るときは入れない）'),
+      name: z.string().max(100).optional(),
+      when_to_use: z.string().max(400).optional().describe('どんな作業のときに使うか'),
+      body: z.string().max(30000).optional().describe('手順・決まり・完成例の全文'),
+      shared: z.boolean().optional().describe('会社のみんなに共有するか'),
+      archive: z.boolean().optional().describe('しまう（一覧から外す）'),
+    },
+  }, async (args) => {
+    const r = await saveSkill(uid, { ...args, team });
+    return r.ok ? text(r.message) : { ...text(r.message), isError: true };
+  });
+
+  server.registerTool('skill_history', {
+    title: 'スキルの前の中身（戻す）',
+    description: 'スキルを書き換える前の中身の一覧を返す。restore に版の番号を入れると、その中身に戻す。共有のスキルを間違って書き換えたときに使う。',
+    inputSchema: { id: z.number().int().describe('スキルの id'), restore: z.number().int().optional().describe('戻したい版の番号') },
+  }, async ({ id, restore }) => text(await skillHistory(uid, { id, restore, team })));
 
   server.registerTool('get_transcript', {
     title: '商談の文字起こし全文',
