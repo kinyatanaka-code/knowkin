@@ -13,6 +13,7 @@ import { buildExportFiles, buildExportText, exportConfig, exportToGitHub } from 
 import { buildExportTables } from './sheet-export.js';
 import { buildMeetingDocs, buildProposalLibrary, buildReport, buildSfOpenDeals } from './report-export.js';
 import { skillMain, skillRules } from './skill-export.js';
+import { saveSkill, skillForScreen, skillsForScreen } from './skills.js';
 import { ORGANIZE_MARK, organizeApply, organizeBatch } from './organize.js';
 import { CHAT_TOOLS, applyCalls, applyJob, jobPrompt, nextJob, nowDoc, takeJobRequest } from './gemini-jobs.js';
 import { BUILD_TAG } from './build.js';
@@ -403,6 +404,21 @@ api.get('/photos/:id', wrap(async (req, res) => {
   res.set({ 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=86400' }).send(Buffer.from(p.data));
 }));
 api.get('/growth', wrap(async (req, res) => res.json(await getGrowth(req.uid))));
+// スキル（本人がAIに教えた手順・決まり）を画面でも見る・直す（2026-12-20 田中さん「knowkinの画面でも見れるように」）
+//   会社のみんなのスキルは、会社のメールアドレスの人だけに見せる（コネクタと同じ決まり）
+const skillTeam = async (uid) => (await companyAccess(uid).catch(() => ({ allowed: false }))).allowed;
+api.get('/skills', wrap(async (req, res) => res.json(await skillsForScreen(req.uid, { team: await skillTeam(req.uid) }))));
+api.get('/skills/:key', wrap(async (req, res) => {
+  const s = await skillForScreen(req.uid, req.params.key, { team: await skillTeam(req.uid) });
+  if (!s) return res.status(404).json({ error: 'スキルが見つかりませんでした。消されたか、見る権限がない可能性があります。' });
+  res.json(s);
+}));
+api.post('/skills', wrap(async (req, res) => {
+  const b = req.body || {};
+  const r = await saveSkill(req.uid, { id: b.id ? Number(b.id) : undefined, name: b.name, when_to_use: b.when_to_use, body: b.body,
+    shared: b.shared === undefined ? undefined : Boolean(b.shared), archive: Boolean(b.archive), team: await skillTeam(req.uid) });
+  res.status(r.ok ? 200 : 400).json(r.ok ? r : { error: r.message });
+}));
 api.post('/quiz/request', wrap(async (req, res) => { await requestQuiz(req.uid); res.json({ ok: true }); }));
 api.post('/core/request', wrap(async (req, res) => { await requestCore(req.uid); res.json({ ok: true }); }));
 api.post('/quiz/:id/rate', wrap(async (req, res) => {

@@ -239,6 +239,9 @@ button{cursor:pointer}
 .drawer.peri{opacity:.75;border-style:dashed}
 .relbtn{font-size:12px;font-weight:500;margin-left:auto}
 .back{background:none;border:0;color:var(--cyan);padding:4px 0;margin:4px 0 8px;font-weight:700}
+.linkish{background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}.linkish:hover{color:var(--cyan)}
+.skill-body{white-space:pre-wrap;line-height:1.8;font-size:14px;max-height:70vh;overflow:auto;border-top:1px solid var(--line);padding-top:12px;margin-top:10px}
+.sk-share{display:flex;gap:8px;align-items:center;margin:0 0 14px;font-size:14px}.sk-share input{width:auto;margin:0}
 .drawer-head{display:flex;align-items:baseline;gap:10px;border-left:3px solid var(--c);padding-left:10px;margin:0 0 4px}
 .drawer-head h3{margin:0;font-size:19px}.drawer-head span{color:var(--muted);font-size:13px}
 .seg{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;margin:0 0 8px}
@@ -554,6 +557,7 @@ body.simple .side-main{border-bottom:0;padding-bottom:0}
       </nav>
       <nav class="side-sub">
         <button type="button" class="sidelink" data-view="brain">脳を見る</button>
+        <button type="button" class="sidelink" data-view="skills">スキル</button>
         <button type="button" class="sidelink" id="navtasks">タスク</button>
         <button type="button" class="sidelink" data-view="account">設定</button>
       </nav>
@@ -1873,8 +1877,8 @@ async function renderGrowth(p){
   ${g.hints.length?`<h4>次に伸ばすには</h4><ul class="gr-hints">${g.hints.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
   ${g.quiz_recent.length?`<details><summary>最近のテストの結果</summary><ul class="list">${g.quiz_recent.map(q=>`<li class="item"><div class="body"><div class="type" style="color:${q.rating==='great'?'#6FCF97':q.rating==='ok'?'#DDB262':'#FF7A9A'}">${q.rating==='great'?'◎ そのとおり':q.rating==='ok'?'○ だいたい':'△ 違う'}</div><p class="content">${esc(q.question)}</p><p class="quote">予想：${esc(q.prediction)}</p>${q.correction?`<p class="quote">あなたの答え：${esc(q.correction)}</p>`:''}</div></li>`).join('')}</ul></details>`:''}`;
 }
-const PANELS={rec:renderRec,layer:renderLayer,review:renderReview,core:renderCore,account:renderAccount,connect:renderAccount,share:renderShare,brain:renderBrainHome,goals:renderGoals,goal:renderGoal,growth:renderGrowth,ask:renderAsk};
-const PAGE_TITLE={rec:'記憶する',connect:'連携する',share:'共有する',brain:'脳を見る',layer:'脳を見る',account:'設定',review:'見直し',core:'核',goals:'目的',goal:'目的',growth:'脳の成長',ask:'相談'};
+const PANELS={rec:renderRec,layer:renderLayer,review:renderReview,core:renderCore,account:renderAccount,connect:renderAccount,share:renderShare,brain:renderBrainHome,goals:renderGoals,goal:renderGoal,growth:renderGrowth,ask:renderAsk,skills:renderSkills};
+const PAGE_TITLE={rec:'記憶する',connect:'連携する',share:'共有する',brain:'脳を見る',layer:'脳を見る',account:'設定',review:'見直し',core:'核',goals:'目的',goal:'目的',growth:'脳の成長',ask:'相談',skills:'スキル'};
 function renderNav(){
   for(const b of document.querySelectorAll('.side [data-view]'))b.setAttribute('aria-current',(b.dataset.view===ui.view||(b.dataset.view==='brain'&&ui.view==='layer'))?'page':'false');
   const t=$('navtasks');if(t)t.setAttribute('aria-current',ui.actOpen?'page':'false');
@@ -1883,12 +1887,57 @@ function renderNav(){
   document.body.dataset.view=ui.view;
 }
 // 見せる画面（空なら全部）。それ以外の画面に行こうとしたら「記憶する」に戻す
-var SIMPLE_VIEWS=['rec','connect','brain','layer','review','core','goals','goal','growth'];
+var SIMPLE_VIEWS=['rec','connect','brain','layer','review','core','goals','goal','growth','skills'];
 function render(){if(SIMPLE_VIEWS.length){document.body.classList.add('simple');if(!SIMPLE_VIEWS.includes(ui.view))ui.view='rec';}renderMap();renderNav();(PANELS[ui.view]||renderRec)($('panel'));if(ui.actOpen)renderActView();}
 // 脳を見る：脳の下には、見方の案内と最近の記憶だけ
 function renderBrainHome(p){
   const n=(state.units||[]).filter(u=>!isPeri(u)).length;
   p.innerHTML=`<p class="hint">脳の層（出来事・知識・思考・行動・関係・AI履歴）や、脳の外の企業情報・ネオキャリアナレッジを押すと、その記憶が見られます。いま ${n.toLocaleString()}件の記憶があります。</p>`;
+}
+// スキル：本人がAIに教えた手順・決まり。どのAI（Claude・ChatGPT・Gemini）も、作業の前にここにあるものを読んで動く
+//   会社のみんなのスキルは、会社のメールアドレスの人ならだれでも直せる（前の中身は残るので、AIに頼めば戻せる）
+async function renderSkills(p){
+  if(ui.skillEdit)return renderSkillEdit(p);
+  if(ui.skillOpen)return renderSkillOne(p);
+  if(!ui.skills){p.innerHTML=`<p class="lead">読み込んでいます…</p>`;
+    try{ui.skills=await api('/api/skills');}catch(e){if(e.message!=='unauthorized')p.innerHTML=`<p class="status err">${esc(e.message)}</p>`;return;}
+    if(ui.view!=='skills')return;}
+  const d=ui.skills;
+  const card=r=>`<li class="item"><div class="body"><div class="type" style="color:${r.shared?'#6FCF97':'#5CD2FF'}">${r.shared?'会社のみんな':'自分だけ'}</div>
+    <p class="content"><button type="button" class="linkish" data-skopen="${r.id}">${esc(r.name)}</button></p>
+    ${r.when_to_use?`<p class="quote">いつ使うか：${esc(r.when_to_use)}</p>`:''}
+    <div class="meta"><span>作った人 ${esc(r.author||'不明')}</span><span>最終更新 ${esc(r.updated)}${r.editor&&r.editor!==r.author?`（${esc(r.editor)}）`:''}</span><span>${Number(r.chars).toLocaleString()}字</span></div></div></li>`;
+  p.innerHTML=`<p class="lead">仕事中にAIに教えた手順や決まりです。Claude・ChatGPT・Gemini は、作業の前にここを読んでから動きます。会話で「これからはこうして」「この手順をスキルにして」と言うと増えます。</p>
+  <div class="actions" style="justify-content:flex-start;margin:0 0 6px"><button class="primary" type="button" id="sknew">スキルを書く</button></div>
+  <h4>自分だけのスキル（${d.mine.length}）</h4>${d.mine.length?`<ul class="list">${d.mine.map(card).join('')}</ul>`:'<p class="hint">まだありません。</p>'}
+  ${d.team?`<h4>会社のみんなのスキル（${d.shared.length}）</h4><p class="hint" style="margin:0 0 4px">会社のメールアドレスの人みんなのAIが読みます。だれでも直せて、直す前の中身は残ります。</p>${d.shared.length?`<ul class="list">${d.shared.map(card).join('')}</ul>`:'<p class="hint">まだありません。</p>'}`:''}
+  <h4>最初から入っている決まり（${d.builtins.length}）</h4><p class="hint" style="margin:0 0 4px">knowkinに最初から入っている、分析・提案資料・お礼メール・事例集・検収書と起票の決まりです。画面からは直せません。</p>
+  <ul class="list">${d.builtins.map(b=>`<li class="item"><div class="body"><p class="content"><button type="button" class="linkish" data-skopen="${esc(b.key)}">${esc(b.name)}</button></p><div class="meta"><span>${Number(b.chars).toLocaleString()}字</span></div></div></li>`).join('')}</ul>`;
+}
+async function renderSkillOne(p){
+  const k=ui.skillOpen;
+  if(!ui.skillDetail||String(ui.skillDetail.id??ui.skillDetail.key)!==String(k)){p.innerHTML=`<button class="back" type="button" data-skback>← スキル一覧</button><p class="lead">読み込んでいます…</p>`;
+    try{ui.skillDetail=await api('/api/skills/'+encodeURIComponent(k));}catch(e){p.innerHTML=`<button class="back" type="button" data-skback>← スキル一覧</button><p class="status err">${esc(e.message)}</p>`;return;}
+    if(ui.view!=='skills'||String(ui.skillOpen)!==String(k))return;}
+  const s=ui.skillDetail;
+  p.innerHTML=`<button class="back" type="button" data-skback>← スキル一覧</button>
+  <div class="sheet"><h3 style="margin:0 0 6px">${esc(s.name)}</h3>
+    <div class="meta" style="margin-bottom:10px">${s.builtin?'<span>最初から入っている決まり</span>':`<span>${s.shared?'会社のみんな':'自分だけ'}</span><span>作った人 ${esc(s.author||'不明')}</span><span>最終更新 ${esc(s.updated)}${s.editor&&s.editor!==s.author?`（${esc(s.editor)}）`:''}</span><span>id ${s.id}</span>`}</div>
+    ${s.when_to_use?`<p class="quote">いつ使うか：${esc(s.when_to_use)}</p>`:''}
+    <div class="skill-body">${esc(s.body)}</div>
+    ${s.editable?`<div class="actions" style="justify-content:flex-start;margin-top:14px"><button class="primary" type="button" data-skedit="${s.id}">直す</button>
+      <button class="ghost${ui.armed==='skarc'+s.id?' on':''}" type="button" data-skarchive="${s.id}">${ui.armed==='skarc'+s.id?'もう一度押すとしまいます（前の中身は残ります）':'しまう'}</button></div>`:''}</div>`;
+}
+function renderSkillEdit(p){
+  const s=ui.skillEdit==='new'?{name:'',when_to_use:'',body:'',shared:false,mine:true}:ui.skillDetail;
+  const team=ui.skills&&ui.skills.team;
+  p.innerHTML=`<button class="back" type="button" data-skcancel>← やめる</button>
+  <div class="sheet"><h3 style="margin:0 0 12px">${ui.skillEdit==='new'?'スキルを書く':'スキルを直す'}</h3>
+    <label class="field"><span>名前</span><input id="sk-name" maxlength="100" value="${esc(s.name)}"></label>
+    <label class="field"><span>いつ使うか（どんな作業のときにAIが読むか）</span><input id="sk-when" maxlength="400" value="${esc(s.when_to_use||'')}"></label>
+    <label class="field"><span>手順・決まり（AIがそのまま使える形で）</span><textarea id="sk-body" class="vtext" style="min-height:320px">${esc(s.body)}</textarea></label>
+    ${team&&(s.mine||!s.shared)?`<label class="sk-share"><input type="checkbox" id="sk-shared" ${s.shared?'checked':''}><span>会社のみんなに共有する（会社のメールアドレスの人みんなのAIが読みます）</span></label>`:''}
+    <div class="actions" style="justify-content:flex-start"><button class="primary" type="button" id="sksave">保存する</button><button class="ghost" type="button" data-skcancel>やめる</button></div></div>`;
 }
 // 共有する：コネクタが使えないAI（会社のGeminiなど）に、knowkinの中身を渡す
 async function renderShare(p){
@@ -1914,6 +1963,19 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('button,input[type=checkbox]');if(!t)return;
   try{
     if(t.dataset.auth){setAuthMode(t.dataset.auth);return;}
+    if(t.dataset.skopen){ui.skillOpen=t.dataset.skopen;ui.skillEdit=null;ui.armed=null;render();$('panel').scrollIntoView({block:'start'});return;}
+    if(t.dataset.skback!==undefined){ui.skillOpen=null;ui.skillDetail=null;ui.armed=null;render();return;}
+    if(t.id==='sknew'){ui.skillEdit='new';render();return;}
+    if(t.dataset.skedit){ui.skillEdit=Number(t.dataset.skedit);render();return;}
+    if(t.dataset.skcancel!==undefined){ui.skillEdit=null;render();return;}
+    if(t.id==='sksave'){const sh=$('sk-shared');const body={name:$('sk-name').value.trim(),when_to_use:$('sk-when').value.trim(),body:$('sk-body').value.trim()};
+      if(sh)body.shared=sh.checked;if(ui.skillEdit!=='new')body.id=ui.skillEdit;
+      if(!body.name||!body.body){setStatus('名前と、手順・決まりを入れてください。',true);return;}
+      const r=await api('/api/skills',{method:'POST',body:JSON.stringify(body)});
+      ui.skills=null;ui.skillDetail=null;ui.skillEdit=null;ui.skillOpen=body.id?String(body.id):null;setStatus(r.message||'保存しました。');render();return;}
+    if(t.dataset.skarchive){const k='skarc'+t.dataset.skarchive;if(ui.armed!==k){ui.armed=k;render();return;}ui.armed=null;
+      const r=await api('/api/skills',{method:'POST',body:JSON.stringify({id:Number(t.dataset.skarchive),archive:true})});
+      ui.skills=null;ui.skillDetail=null;ui.skillOpen=null;setStatus(r.message||'しまいました。');render();return;}
     if(t.id==='logout'){await api('/api/auth/logout',{method:'POST'});state={units:[],failed:[],core:null,recordings:[]};ui.view='rec';authMode='login';showLogin();return;}
     if(t.id==='rotate'){if(ui.armed!=='rotate'){ui.armed='rotate';t.textContent='もう一度押すと作り直します（今のURLは使えなくなります）';t.classList.add('on');return;}
       ui.armed=null;await api('/api/account/rotate',{method:'POST'});ui.account=null;setStatus('連携キーを作り直しました。Claude.aiのコネクタURLも新しいものに変えてください。');render();return;}
@@ -1981,7 +2043,7 @@ document.addEventListener('click',async e=>{
       if((recorder&&recorder.state==='recording')||live){setStatus('録音中です。止めてから切り替えてください。',true);return;}
       if(prog){setStatus('アップロードの処理中です。終わるまでこのままお待ちください。',true);return;}
       if(t.dataset.node){if(ui.layer!==t.dataset.node){ui.q='';ui.drawer=null;ui.aiOpen=null;ui.coOpen=null;ui.companies=null;}if(t.dataset.aif)ui.aiFilter=t.dataset.aif;ui.view='layer';ui.layer=t.dataset.node;}else ui.view=t.dataset.view;
-      ui.armed=null;if(ui.view!=='rec')ui.result=null;if(ui.view==='growth')ui.growth=null;setStatus('');render();
+      ui.armed=null;if(ui.view!=='rec')ui.result=null;if(ui.view==='growth')ui.growth=null;if(ui.view==='skills'){ui.skills=null;ui.skillOpen=null;ui.skillEdit=null;ui.skillDetail=null;}setStatus('');render();
       if(window.innerWidth<700)$('panel').scrollIntoView({behavior:'smooth',block:'start'});return;}
     if(t.id==='recbtn'){if(state.canSummarizeAudio||state.canTranscribe)toggleRecord();else toggleLive();return;}
     if(t.id==='vsave'){saveVoiceText();return;}

@@ -134,3 +134,36 @@ export async function skillsExportText(uid) {
   }
   return out + (cut ? `（長いので ${cut} 件は省きました）` : '');
 }
+
+// ---- 画面（knowkin の「スキル」ページ）用：一覧と中身を JSON で返す ----
+export async function skillsForScreen(uid, { team = false } = {}) {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.name, s.when_to_use, s.shared, (s.user_id = $1) AS mine, u.name AS author, e.name AS editor,
+            to_char(s.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') AS updated, length(s.body) AS chars
+       FROM skills s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN users e ON e.id = s.updated_by
+      WHERE NOT s.archived AND ${visibleWhere(team)}
+      ORDER BY s.updated_at DESC LIMIT 300`, [uid]);
+  const b = await builtins();
+  return {
+    team,
+    mine: rows.filter((r) => r.mine && !r.shared),
+    shared: rows.filter((r) => r.shared),
+    builtins: b.map((x) => ({ key: x.key, name: x.name, chars: x.text.length })),
+  };
+}
+export async function skillForScreen(uid, key, { team = false } = {}) {
+  const k = String(key || '');
+  if (k.startsWith('rule:')) {
+    const hit = (await builtins()).find((x) => x.key === k);
+    return hit ? { key: hit.key, name: hit.name, body: hit.text, builtin: true } : null;
+  }
+  const { rows } = await pool.query(
+    `SELECT s.id, s.name, s.when_to_use, s.body, s.shared, (s.user_id = $1) AS mine, u.name AS author, e.name AS editor,
+            to_char(s.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') AS updated
+       FROM skills s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN users e ON e.id = s.updated_by
+      WHERE NOT s.archived AND ${visibleWhere(team)} AND s.id = $2`, [uid, Number(k) || 0]);
+  const s = rows[0];
+  if (!s) return null;
+  // 書き換えてよいか（自分のスキルか、会社の人なら共有スキル）を画面に伝えて、ボタンを出し分ける
+  return { ...s, editable: s.mine || (s.shared && team) };
+}
