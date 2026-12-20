@@ -76,10 +76,10 @@ ${companies.length ? companies.map((c) => c.company).join('、') : '（まだあ
 
 ## 目的（叶えたいこと）
 - タスク・判断・教訓などが下の目的のどれかに近づくものなら、goal_id にその目的の id を入れる。関係ないものには入れない
-- 本人が「〜したい」「〜になりたい」「いつか〜」など、仕事でもプライベートでも成し遂げたいこと・叶えたい未来を語っていたら、propose_goal で目的の候補を出す（本人が承認するまで目的にはならない）。type が goal の記憶も候補にする
-- すでにある目的や候補と同じものは出さない
+- 本人が「〜したい」「〜になりたい」「いつか〜」「〜を目指す」など、仕事でもプライベートでも成し遂げたいこと・叶えたい未来を語っていたら、propose_goal で目的を作る（承認を待たずにすぐ進行中になる）。type が goal の記憶も目的にする。作ったら get_goal_context と add_goal_tasks で、その目的に近づくタスクを3〜5個作る
+- すでにある目的と同じ・ほぼ同じものは作らない（言い方が違うだけなら、すでにある目的につなぐ）
 - 保存したあと、つながった記憶で現在地が変わった目的があれば、update_goal_position で現在地の一言を書き直す
-- 今の目的：${goals.length ? goals.map((g) => `id ${g.id}「${g.title}」${g.status === 'candidate' ? '（承認待ちの候補）' : ''}`).join('、') : '（まだありません）'}`;
+- 今の目的：${goals.length ? goals.map((g) => `id ${g.id}「${g.title}」${g.status === 'candidate' ? '（承認待ちの候補）' : g.status === 'done' ? '（達成済み）' : ''}`).join('、') : '（まだありません）'}`;
 }
 
 // どのAIにも最初に伝えること（Gemini・ChatGPTなどは、Claudeのプロジェクトの指示がないので、ここで頼む）
@@ -94,6 +94,9 @@ const serverInstructions = (who) => `knowkin は${who}の「第二の脳」で�
 - 提案資料は get_proposal_library（これまでの資料から数えたベース）と get_meeting_notes を材料に作る。見た目（色・字体・文字の大きさ・置き方・箱）は get_deck_design で、これまでの資料に合わせる
 - Salesforce の更新漏れ探し・まだ閉じていない商談の一覧は get_sf_open_deals
 - 分析・提案資料・お礼メール・事例集を作る前と、検収書・納品メール・起票のやり方を聞かれたときは、get_writing_rules で決まりと完成例を読み、その形で進める
+- 目的（叶えたいこと）は、会話からあなたが自分で作って追いかける。本人が「〜したい」「〜を目指す」「いつか〜」など叶えたいことを話したら、get_goals で同じものがないか確かめ、なければ propose_goal で目的を作り、続けて get_goal_context → add_goal_tasks でタスクを3〜5個作る。作ったことは一言で伝える
+- 目的の進み具合を追いかける。get_briefing に出る目的のタスクで期限が来ている・過ぎているもの、何日も動いていない目的があれば、会話の流れを見て1つだけ進み具合を聞く。終わったと聞いたら update_task で終わりにし、update_goal_position で現在地を書き直す。道のりをすべて終えた・達成の基準を満たしたと分かったら、本人に「達成にしていい？」と確かめてから update_goal で status を done にする
+- 「目的は？」「目標どうなってる？」と聞かれたら get_goals で、進行中の目的の進み具合・現在地と、達成した目的を答える
 - 会話の最初（get_briefing のあと）に list_skills でスキルの一覧を見る。作業がどれかのスキルに当てはまるときは、始める前に get_skill で中身を読み、その手順どおりに進める
 - 本人が「これからは〜して」「次から〜で」「この手順をスキルにして」など、くり返し使う手順や決まりを教えたら、save_skill で保存する。会社のほかの人の仕事にも役立つ手順なら shared を true にする（本人が自分だけと言ったときは false）。「このやり方をみんなに共有したい」「チームにも広めて」「スキルにして共有して」と言われたら、その会話で決まった手順をまとめて shared を true で保存する。前からあるスキルを直すときは、同じ id で保存する
 - 本人に頼まれて作ったもの（提案資料・スライド・ドキュメント・メール・分析・表など）は、できあがったら save_work で全文を knowkin に渡す（Gemini でも続きを作れるように）。直したら同じ ref で保存し直す
@@ -577,16 +580,17 @@ ${JSON.stringify(units)}`);
 
   server.registerTool('get_goals', {
     title: '目的と現在地',
-    description: 'ユーザー本人の目的（仕事・プライベートで成し遂げたいこと）と、それぞれの道のり・進み具合・現在地を返す。将来やキャリア、何を優先すべきかの相談で使う。',
+    description: 'ユーザー本人の目的（仕事・プライベートで成し遂げたいこと）と、それぞれの道のり・進み具合・現在地、達成した目的を返す。「目的は？」「目標どうなってる？」と聞かれたとき、将来やキャリア、何を優先すべきかの相談、目的を作る前の重複の確認で使う。',
     annotations: { readOnlyHint: true },
   }, async () => {
-    const gt = goalsText(await getGoals(uid));
-    return text(gt || '目的はまだありません。');
+    const gt = goalsText(await getGoals(uid, { includeClosed: true }));
+    return text(gt || '目的はまだありません。本人が叶えたいことを話したら propose_goal で作る。');
   });
 
   server.registerTool('propose_goal', {
-    title: '目的の候補を出す',
-    description: '本人が話した「成し遂げたいこと・叶えたい未来」を、目的の候補として出す。本人がknowkinで承認するまで目的にはならない。すでにある目的と同じものは出さない。',
+    title: '目的を作る',
+    description: '本人が話した「成し遂げたいこと・叶えたい未来」（〜したい・〜になりたい・〜を目指す・いつか〜）を、目的として作る。承認は待たずにすぐ進行中になり、knowkinの「目的」に出る。'
+      + '作る前に get_goals で同じ・ほぼ同じ目的がないか確かめ、あれば作らない。作ったら続けて get_goal_context と add_goal_tasks で、目的に近づくタスクを3〜5個作る。作ったことは本人に一言で伝える（違っていたら画面の「手放す」で外せることも）。',
     inputSchema: {
       title: z.string().describe('目的の名前（20字以内が目安。例：インターンで月200件のアポ体制を作る）'),
       area: z.enum(['work', 'life']).describe('work=仕事 / life=プライベート'),
@@ -598,7 +602,7 @@ ${JSON.stringify(units)}`);
       memo_id: z.number().int().optional().describe('もとになったメモのid'),
     },
   }, async (args) => {
-    try { const id = await proposeGoal(uid, args); return text(`目的の候補「${args.title}」（id ${id}）を出しました。本人がknowkinの「見直し」で承認すると目的になります。`); }
+    try { const id = await proposeGoal(uid, args); return text(`目的「${args.title}」（id ${id}）を作りました（進行中）。続けて get_goal_context と add_goal_tasks で、この目的のタスクを3〜5個作ってください。本人には、目的を作ったことと、違っていたらknowkinの「目的」で手放せることを一言で伝えてください。`); }
     catch (e) { return text(`出せませんでした：${e.message}`); }
   });
 
@@ -616,7 +620,7 @@ ${JSON.stringify(units)}`);
     inputSchema: {
       goal_id: z.number().int(),
       title: z.string().optional(), future: z.string().optional(), criteria: z.string().optional(),
-      status: z.enum(['active', 'paused', 'done']).optional().describe('本人が「達成した」「保留にして」と言ったときだけ変える'),
+      status: z.enum(['active', 'paused', 'done']).optional().describe('本人が「達成した」「保留にして」と言ったとき、または道のりをすべて終え本人に「達成にしていい？」と確かめてOKが出たときだけ変える'),
       due: z.string().nullable().optional().describe('YYYY-MM-DD'),
       milestones: z.array(z.object({ id: z.number().int(), title: z.string() })).optional().describe('名前を変える道のり'),
     },
@@ -696,7 +700,7 @@ ${JSON.stringify(c.open)}`);
 
   server.registerTool('add_goal_tasks', {
     title: '目的のタスクを入れる',
-    description: 'get_goal_context をもとに作ったタスクを、目的につないで「提案」として入れる。本人が「見直し」で確認する。',
+    description: 'get_goal_context をもとに作ったタスクを、目的につないで入れる。見直しを待たずにすぐタスクになり、knowkinの「目的」とタスク一覧に出る。',
     inputSchema: {
       goal_id: z.number().int(),
       tasks: z.array(z.object({
@@ -711,7 +715,7 @@ ${JSON.stringify(c.open)}`);
       })).min(1).max(10),
     },
   }, async ({ goal_id: gid, tasks }) => {
-    try { return text(`${await addGoalTasks(uid, gid, tasks)}件のタスクを「提案」として入れました。本人が見直しで確認します。`); }
+    try { return text(`${await addGoalTasks(uid, gid, tasks)}件のタスクを目的につないで入れました。期限が来たら進み具合を本人に聞いて、終わっていれば update_task で終わりにしてください。`); }
     catch (e) { return text(`入れられませんでした：${e.message}`); }
   });
 

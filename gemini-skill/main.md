@@ -93,7 +93,7 @@ Claude で使っているのと同じ一言で、次のようにする。knowkin
   - 終わった・期限を変える：{"tool": "update_task", "args": {"id": タスクの id, "done": true}} や {"id": …, "due": "YYYY-MM-DD"}
 - 「目的」：目的と現在地を見せる。
   - 現在地を書き直す：{"tool": "update_goal_position", "args": {"goal_id": …, "note": "いまの現在地", "milestones": []}}
-  - 新しい目的の候補：{"tool": "propose_goal", "args": {"title": "目的の名前（20字以内）", "area": "work か life", "future": "叶えたい未来の姿（1文）", "why": "なぜ", "milestones": ["道のり1", "道のり2", "道のり3"]}}（本人が knowkin の「見直し」で承認すると目的になる）
+  - 新しい目的の候補：{"tool": "propose_goal", "args": {"title": "目的の名前（20字以内）", "area": "work か life", "future": "叶えたい未来の姿（1文）", "why": "なぜ", "milestones": ["道のり1", "道のり2", "道のり3"]}}（承認を待たずにすぐ進行中の目的になる。作る前に、相棒ノートの目的に同じものがないか確かめる。目的ができて id が相棒ノートに出たら、add_goal_tasks でタスクも3〜5個入れる）
   - 目的のタスクを足す：{"tool": "add_goal_tasks", "args": {"goal_id": …, "tasks": [{"content": "誰と・何を・いつまでにがわかる1文"}]}}
 - id は「knowkin 今日・目的・タスク」に書いてあるものだけを使う。分からないときは JSON を付けずに本人に聞く。
 - 消す道具はない。本人が頼んでいない書きこみはしない。

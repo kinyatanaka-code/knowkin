@@ -656,7 +656,7 @@ export async function getState(uid) {
     getRecentRecordings(uid, 10),
     getRecentPhotos(uid, 12),
     getCategories(uid),
-    getGoals(uid),
+    getGoals(uid, { includeClosed: true }), // 達成した目的も画面の「目的」に出す
     getAiHistory(uid),
   ]);
   const pend = (await pool.query(

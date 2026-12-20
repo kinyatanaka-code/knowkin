@@ -19,8 +19,9 @@ function progressOf(g, ms, tasks) {
 export async function getGoals(uid, { includeClosed = false } = {}) {
   const { rows: goals } = await pool.query(
     `SELECT g.id, g.user_id, g.title, g.area, g.future, g.why, g.criteria, to_char(g.due, 'YYYY-MM-DD') AS due, g.status, g.pinned, g.hidden,
-       g.note, g.note_at, g.source_memo_id, g.last_activity_at, g.created_at, g.task_request_at
-     FROM goals g WHERE g.user_id = $1 ${includeClosed ? '' : "AND g.status IN ('candidate','active','paused')"}
+       g.note, g.note_at, g.source_memo_id, g.last_activity_at, g.created_at, g.task_request_at, g.made_by,
+       to_char(g.done_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS done_at
+     FROM goals g WHERE g.user_id = $1 ${includeClosed ? "AND g.status <> 'dropped'" : "AND g.status IN ('candidate','active','paused')"}
      ORDER BY (g.status = 'candidate') DESC, g.pinned DESC, g.due ASC NULLS LAST, g.created_at`, [uid]);
   if (!goals.length) return [];
   const ids = goals.map((g) => g.id);
@@ -49,9 +50,11 @@ export async function proposeGoal(uid, a) {
   if (!title) throw new Error('title（目的の名前）が必要です');
   const dup = await pool.query(`SELECT id, status FROM goals WHERE user_id = $1 AND title = $2 AND status <> 'dropped'`, [uid, title]);
   if (dup.rows[0]) throw new Error(`同じ名前の目的（id ${dup.rows[0].id}）がすでにあります`);
+  // AI が会話から出した目的は、承認を待たずにすぐ進行中にする（2026-12-20 田中さん「勝手に目標を作って追いかけてくれるように」）
+  //   違っていたら本人が画面の「手放す」で外せる。made_by で AI が作ったとわかるようにしておく
   const { rows } = await pool.query(
-    `INSERT INTO goals(user_id, title, area, future, why, criteria, due, source_memo_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [uid, title, area(a.area), s(a.future), s(a.why), s(a.criteria, 200), date(a.due), a.memo_id || null]);
+    `INSERT INTO goals(user_id, title, area, future, why, criteria, due, source_memo_id, status, made_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [uid, title, area(a.area), s(a.future), s(a.why), s(a.criteria, 200), date(a.due), a.memo_id || null, a.auto === false ? 'candidate' : 'active', a.auto === false ? '' : 'ai']);
   const id = rows[0].id;
   const list = Array.isArray(a.milestones) ? a.milestones.map((x) => s(x, 80)).filter(Boolean).slice(0, 7) : [];
   for (let i = 0; i < list.length; i++) await pool.query('INSERT INTO milestones(goal_id, title, position) VALUES($1,$2,$3)', [id, list[i], i]);
@@ -73,7 +76,11 @@ export async function updateGoal(uid, id, f) {
   if (f.area) add('area', area(f.area));
   for (const k of ['future', 'why', 'criteria']) if (typeof f[k] === 'string') add(k, s(f[k]));
   if (f.due !== undefined) add('due', date(f.due));
-  if (['candidate', 'active', 'paused', 'done', 'dropped'].includes(f.status)) add('status', f.status);
+  if (['candidate', 'active', 'paused', 'done', 'dropped'].includes(f.status)) {
+    add('status', f.status);
+    // 達成した日を残す（目的の画面で「〇月〇日に達成」と出すため）。達成を取り消したら消す
+    sets.push(f.status === 'done' ? 'done_at = coalesce(done_at, now())' : 'done_at = NULL');
+  }
   if (typeof f.pinned === 'boolean') add('pinned', f.pinned);
   // 隠す・戻すだけのときは「動き」に数えない（隠しただけで「22日動きなし」が消えると、本当の進み具合がわからなくなるため）
   const moved = sets.length > 0;
@@ -157,7 +164,9 @@ export function goalsText(goals) {
       if (g.note) L.push(`  現在地：${g.note}`);
     }
   }
-  if (cand.length) L.push('', '## 承認待ちの目的の候補', ...cand.map((g) => `- [id ${g.id}] ${g.title}`));
+  if (cand.length) L.push('', '## 承認待ちの目的の候補（前のしくみで出したもの）', ...cand.map((g) => `- [id ${g.id}] ${g.title}`));
+  const done = goals.filter((g) => g.status === 'done');
+  if (done.length) L.push('', '## 達成した目的', ...done.map((g) => `- [id ${g.id}] ${g.title}${g.done_at ? `（${g.done_at}に達成）` : ''}`));
   return L.join('\n');
 }
 
@@ -205,8 +214,9 @@ export async function addGoalTasks(uid, goalId, tasks) {
     const tm = resolveTiming({ scope: t.scope, period: t.period, due: date(t.due) });
     const reason = [t.milestone_id && msIds.has(t.milestone_id) ? `道のり：${t.milestone_title || ''}` : '', s(t.reason, 300)].filter(Boolean).join(' ／ ');
     await pool.query(
-      `INSERT INTO units(user_id, memo_id, type, content, reason, tags, due, importance, dates, goal_id, area, scope, period, genre)
-       VALUES($1, $2, 'task', $3, $4, ARRAY['提案'], $5, 2, ARRAY[$6::date], $7, $8, $9, $10, $11)`,
+      // 見直しを待たずにすぐタスクにする（reviewed=true）。AI が目的から作ったものは「目的から」の印でわかる
+      `INSERT INTO units(user_id, memo_id, type, content, reason, tags, due, importance, dates, goal_id, area, scope, period, genre, reviewed)
+       VALUES($1, $2, 'task', $3, $4, ARRAY['目的から'], $5, 2, ARRAY[$6::date], $7, $8, $9, $10, $11, TRUE)`,
       [uid, memo[0].id, content, reason, date(t.due), today, goalId, g.area, tm.scope, tm.period, s(t.genre, 20)]);
     n++;
   }

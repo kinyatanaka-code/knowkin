@@ -326,3 +326,9 @@ CREATE TABLE IF NOT EXISTS brain_shares (
   last_viewed_at TIMESTAMPTZ,
   PRIMARY KEY (owner_id, viewer_id)
 );
+
+-- 目的はAIが会話から自分で作って進める（2026-12-20 田中さん「会話しているだけで勝手に目標を作って、タスクも追いかけてくれるように」）
+--   made_by='ai' はAIが作った目的（承認は待たずにすぐ進行中にする。違っていたら本人が手放す）。done_at は達成した日
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS made_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
+UPDATE goals SET done_at = last_activity_at WHERE status = 'done' AND done_at IS NULL;
