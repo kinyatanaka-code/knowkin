@@ -1811,13 +1811,13 @@ async function renderClaudeSkill(){
   const c=ui.skillCmd;
   box.innerHTML=`<h4 style="margin:18px 0 6px">コネクタが使えないとき（スキルでつなぐ）</h4>
     <p class="hint" style="margin:0 0 12px">会社の Claude でカスタムコネクタを追加できない人向けです。できることはコネクタと同じです。</p>
-    <b>Claude Code を使っている人（おすすめ）</b>
+    <b>Claude Code を使っている人（パソコンに Python が要ります）</b>
     <p class="hint" style="margin:4px 0 8px">「コマンドを作る」を押し、出てきたコマンドを Claude Code に貼って「これを実行して knowkin のスキルを入れて」と頼みます。入ったら Claude Code を開き直します。コマンドは1回だけ使えます。</p>
     <button type="button" class="ghost" id="skcode">コマンドを作る</button>
     ${c?`<p class="hint" style="margin:10px 0 0">Windows（PowerShell）</p><div class="copyrow" style="margin-bottom:6px"><input id="sk-win" readonly value="${esc(c.win)}" aria-label="Windows のコマンド"><button class="ghost" data-copy="sk-win">コピー</button></div>
       <p class="hint" style="margin:0">Mac</p><div class="copyrow" style="margin-bottom:6px"><input id="sk-mac" readonly value="${esc(c.mac)}" aria-label="Mac のコマンド"><button class="ghost" data-copy="sk-mac">コピー</button></div>`:''}${line('claude-code-skill')}
     <div style="margin-top:16px"><b>Claude のチャット（claude.ai・アプリ）で使う人</b></div>
-    <p class="hint" style="margin:4px 0 8px">ダウンロードした zip を、Claude の「設定」→「機能」→「スキル」でアップロードします。会社の Claude では、管理者が「コード実行の通信許可」に ${esc(location.host)} を足していないと動きません。</p>
+    <p class="hint" style="margin:4px 0 8px">パソコンに何も入れなくて使えます。ダウンロードした zip を、Claude の左のメニューの「プラグイン」（claude.ai/plugins）→「追加」→「プラグインをアップロード」で入れます。会社の Claude では、先に管理者に「組織の設定」→「機能」→「コード実行」の通信許可へ ${esc(location.host)} を足してもらってください。足していないと動きません。</p>
     <button type="button" class="ghost" id="skzip">スキルをダウンロード</button>${line('claude-skill')}
     <div style="margin-top:16px"><b>毎回自動で使わせる</b></div>
     <p class="hint" style="margin:4px 0 0">この文を、Claude の「設定」の個人設定（Claude Code なら CLAUDE.md）に貼っておくと、言わなくても読んで残すようになります。</p>
@@ -2084,7 +2084,7 @@ document.addEventListener('click',async e=>{
     if(t.id==='skcode'){ui.skillCmd=await api('/api/claude-skill/code',{method:'POST'});await renderClaudeSkill();setStatus('コマンドを作りました。コピーして Claude Code に貼ってください。');return;}
     if(t.id==='skzip'){const r=await fetch('/api/claude-skill/zip',{method:'POST',credentials:'same-origin'});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'作れませんでした');
       const l=document.createElement('a');l.href=URL.createObjectURL(await r.blob());l.download='knowkin-skill.zip';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),10000);
-      await renderClaudeSkill();setStatus('スキルをダウンロードしました。Claude の設定でアップロードしてください。');return;}
+      await renderClaudeSkill();setStatus('スキルをダウンロードしました。Claude の「プラグイン」からアップロードしてください。');return;}
     if(t.dataset.skoff){const k='skoff'+t.dataset.skoff;if(ui.armed!==k){ui.armed=k;await renderClaudeSkill();return;}
       ui.armed=null;ui.skillCmd=null;await api('/api/claude-skill/'+t.dataset.skoff,{method:'DELETE'});await renderClaudeSkill();setStatus('合言葉を止めました。');return;}
     if(t.id==='disconnect'){if(ui.armed!=='disconnect'){ui.armed='disconnect';t.textContent='もう一度押すと切ります（Claude.aiで接続し直しが必要になります）';t.classList.add('on');return;}
