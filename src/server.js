@@ -34,6 +34,7 @@ import { getGrowth, rateQuiz, requestQuiz } from './growth.js';
 import { addMilestone, renameMilestone, requestTasks, setMilestone, snapshotGoals, updateGoal } from './goals.js';
 import { authUrl, googleEnabled, googleStatus, handleCallback, listSpaces, setSpaceExcluded, syncAll, syncUser, unlink } from './google.js';
 import { baseUrl, clientNameFromAccessToken, mcpUnauthorized, oauthRouter, revokeAllTokens, userIdFromAccessToken } from './oauth.js';
+import { SKILL_CLIENTS, installScript, newInstallCode, revokeSkillKeys, skillKeyStatus, skillZip, userFromSkillKey } from './claude-skill.js';
 import { handleEvents, issueCode, lineStatus, unlinkLine, verifySignature } from './line.js';
 
 const { MCP_SECRET, PORT = 3000 } = process.env;
@@ -357,7 +358,22 @@ api.post('/export/github', wrap(async (req, res) => {
   catch (e) { res.status(400).json({ error: e.message }); }
 }));
 api.post('/account/rotate', wrap(async (req, res) => { await rotateLinkToken(req.uid); res.json({ ok: true }); }));
-api.post('/account/disconnect', wrap(async (req, res) => { await revokeAllTokens(req.uid); res.json({ ok: true }); }));
+api.post('/account/disconnect', wrap(async (req, res) => { await revokeAllTokens(req.uid); await revokeSkillKeys(req.uid); res.json({ ok: true }); }));
+// ---- Claude のスキル（コネクタが使えないアカウント用）。合言葉を作れるのは画面からだけ（連携キーから別の合言葉を増やせないように） ----
+const screenOnly = (req, res, next) => ((req.get('authorization') || '').startsWith('Bearer ') ? res.status(403).json({ error: 'knowkin の画面から行ってください' }) : next());
+api.get('/claude-skill', wrap(async (req, res) => res.json(await skillKeyStatus(req.uid))));
+api.post('/claude-skill/zip', screenOnly, wrap(async (req, res) => {
+  const zip = await skillZip(req.user, baseUrl(req));
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="knowkin-skill.zip"', 'Cache-Control': 'no-store' }).send(zip);
+}));
+api.post('/claude-skill/code', screenOnly, wrap(async (req, res) => {
+  const u = `${baseUrl(req)}/skill/install/${await newInstallCode(req.uid)}`;
+  res.set('Cache-Control', 'no-store').json({ mac: `curl -fsSL "${u}" | sh`, win: `irm "${u}?os=win" | iex` });
+}));
+api.delete('/claude-skill/:client', screenOnly, wrap(async (req, res) => {
+  if (!SKILL_CLIENTS.includes(req.params.client)) return res.status(400).json({ error: '入れ方の名前が違います' });
+  await revokeSkillKeys(req.uid, req.params.client); res.json({ ok: true });
+}));
 api.post('/account/password', wrap(async (req, res) => {
   try { await changePassword(req.uid, req.body?.current, req.body?.next); } catch (e) { return res.status(400).json({ error: e.message }); }
   setSessionCookie(req, res, '', 0);
@@ -486,6 +502,15 @@ api.post('/line/unlink', wrap(async (req, res) => { await unlinkLine(req.uid); r
 api.get('/google/spaces', wrap(async (req, res) => res.json(await listSpaces(req.uid))));
 api.patch('/google/spaces', wrap(async (req, res) => { await setSpaceExcluded(req.uid, req.body?.name, req.body?.excluded); res.json({ ok: true }); }));
 app.use('/api', api);
+// Claude Code に入れるスクリプト。番号は1回きりで、使うと消える
+app.get('/skill/install/:code', wrap(async (req, res) => {
+  const win = req.query.os === 'win';
+  res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8');
+  const s = await installScript(req.params.code, baseUrl(req), win);
+  if (s) return res.send(s);
+  const msg = 'このコマンドは使えません（使用済みか、作り直したため）。knowkin の「連携する」→ Claude で新しいコマンドを作ってください';
+  res.send(win ? `Write-Host '${msg}'\r\n` : `echo '${msg}'\nexit 1\n`);
+}));
 
 // ---- MCP（Claude.aiのコネクタ用）: URLの連携キーでアカウントを特定 ----
 async function mcpUser(key) {
@@ -539,6 +564,8 @@ app.post('/mcp', async (req, res) => {
     const h = req.get('authorization') || '';
     const uid = h.startsWith('Bearer ') ? await userIdFromAccessToken(h.slice(7)) : null;
     if (!uid) {
+      const sk = h.startsWith('Bearer ') ? await userFromSkillKey(h.slice(7).trim()) : null;
+      if (sk) return await serveMcp(sk.id, req, res, 'claude', sk.client === 'claude-code-skill' ? 'Claude Code（スキル）' : 'Claude（スキル）');
       //   OAuth を使えない AI（musu など）は、連携キーを Bearer で付けてつなぐ（2026-12-13 田中さん。キー入りURL /mcp/<キー> と同じ扱い）
       const user = h.startsWith('Bearer ') ? await mcpUser(h.slice(7).trim()) : null;
       if (!user) return mcpUnauthorized(req, res);

@@ -332,3 +332,19 @@ CREATE TABLE IF NOT EXISTS brain_shares (
 ALTER TABLE goals ADD COLUMN IF NOT EXISTS made_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE goals ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
 UPDATE goals SET done_at = last_activity_at WHERE status = 'done' AND done_at IS NULL;
+
+-- Claude のスキルでつなぐ合言葉（2026-12-24 田中さん「皆葉さんに knowkin を使えるようにしたい。コネクタできないアカウント」）
+--   合言葉はハッシュだけを置く。1人につき、claude.ai 用と Claude Code 用で1つずつ。code は Claude Code に入れる1回きりのコマンドの番号
+CREATE TABLE IF NOT EXISTS skill_keys (
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client       TEXT NOT NULL,
+  key_hash     TEXT NOT NULL UNIQUE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,
+  PRIMARY KEY (user_id, client)
+);
+CREATE TABLE IF NOT EXISTS skill_install_codes (
+  user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

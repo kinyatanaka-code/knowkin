@@ -1,2 +1,2 @@
 // dev/deploy.py がデプロイのたびに書き換える
-export const BUILD_TAG = '20261220-231516';
+export const BUILD_TAG = '20261224-163110';
